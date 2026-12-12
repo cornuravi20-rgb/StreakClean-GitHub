@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<!--
+  The before / after drag slider on the Results page.
+  app.py fills in __BEFORE__ and __AFTER__ with the two images.
+-->
+<style>
+  /*FONT_FACE*/
+  html, body { margin: 0; background: transparent; overflow: hidden;
+               font-family: 'Montserrat', 'Segoe UI', sans-serif; }
+  #stage { display: flex; justify-content: center; align-items: center; height: 560px; }
+  #frame {
+    --pos: 50%;
+    position: relative; line-height: 0; border-radius: 10px; overflow: hidden;
+    border: 1px solid rgba(120, 190, 255, 0.55);
+    box-shadow: 0 0 22px rgba(110, 150, 255, 0.3);
+    user-select: none;
+  }
+  #frame img { display: block; max-width: 100%; max-height: 556px; }
+  /* the "before" picture sits on top and is cut off at the handle */
+  #before { position: absolute; inset: 0; width: 100%; height: 100%; clip-path: inset(0 calc(100% - var(--pos)) 0 0); }
+
+  #handle { position: absolute; top: 0; bottom: 0; left: var(--pos); width: 2px; margin-left: -1px;
+            background: #DCEBFF; box-shadow: 0 0 12px 2px rgba(120, 190, 255, 0.7); pointer-events: none; }
+  #grip { position: absolute; top: 50%; left: 50%; width: 38px; height: 38px; margin: -19px 0 0 -19px;
+          border-radius: 50%; background: rgba(10, 16, 40, 0.9); border: 1.5px solid #9DB8FF;
+          box-shadow: 0 0 14px rgba(110, 140, 255, 0.7);
+          display: flex; align-items: center; justify-content: center; color: #DCEBFF; font-size: 15px; line-height: 1; }
+
+  .tag { position: absolute; top: 12px; padding: 5px 11px; border-radius: 999px; line-height: 1.2;
+         background: rgba(7, 11, 26, 0.75); color: #CFE0FF; font-size: 12px; font-weight: 400; letter-spacing: 0.05em;
+         pointer-events: none; }
+  #tag-before { left: 12px; }
+  #tag-after { right: 12px; }
+
+  /* An invisible slider covers the picture: it handles mouse, touch and keyboard */
+  #range { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+  #frame:has(#range:focus-visible) { outline: 2px solid #78BEFF; outline-offset: 2px; }
+
+  /* Light theme: only the frame around the picture changes (the handle and tags sit on the photo) */
+  body.light #frame { border-color: rgba(10, 15, 28, 0.55); box-shadow: 0 6px 22px rgba(10, 15, 28, 0.22); }
+  body.light #frame:has(#range:focus-visible) { outline-color: #0A0F1C; }
+</style>
+</head>
+<body class="__THEME__">
+  <div id="stage">
+    <div id="frame">
+      <img src="__AFTER__" alt="Cleaned image">
+      <img id="before" src="__BEFORE__" alt="Original image">
+      <span class="tag" id="tag-before">Original</span>
+      <span class="tag" id="tag-after">Cleaned</span>
+      <div id="handle"><div id="grip">&#8596;</div></div>
+      <input id="range" type="range" min="0" max="100" value="50" step="0.1"
+             aria-label="Drag to compare the original and cleaned image">
+    </div>
+  </div>
+<script>
+  const frame = document.getElementById('frame');
+  const range = document.getElementById('range');
+  // Jump straight to where you click or drag (a plain slider would only move by its thumb)
+  function setFromPointer(e) {
+    const r = frame.getBoundingClientRect();
+    const pct = Math.min(100, Math.max(0, (e.clientX - r.left) / r.width * 100));
+    range.value = pct;
+    frame.style.setProperty('--pos', pct + '%');
+  }
+  let dragging = false;
+  range.addEventListener('pointerdown', (e) => { dragging = true; range.setPointerCapture(e.pointerId); setFromPointer(e); });
+  range.addEventListener('pointermove', (e) => { if (dragging) setFromPointer(e); });
+  range.addEventListener('pointerup', () => { dragging = false; });
+  range.addEventListener('input', () => frame.style.setProperty('--pos', range.value + '%'));  // keyboard arrows
+</script>
+</body>
+</html>

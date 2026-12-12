@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<!--
+  One image, opened large from the Results page (app.py shows it in a pop-up window).
+  At first the whole image fits with no scrolling. Zoom in and scrollbars appear to move around.
+  app.py fills in __IMAGE__ and __LABEL__.
+-->
+<style>
+  /*FONT_FACE*/
+  html, body { margin: 0; background: transparent; overflow: hidden;
+               font-family: 'Montserrat', 'Segoe UI', sans-serif; color: #CFE0FF; }
+
+  #bar { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+  #bar button {
+    min-width: 34px; height: 32px; padding: 0 10px; border-radius: 8px; cursor: pointer;
+    font: inherit; font-size: 15px; line-height: 1; color: #DCEBFF;
+    background: rgba(10, 16, 40, 0.7); border: 1px solid rgba(120, 190, 255, 0.45);
+  }
+  #bar button:hover { border-color: #9DB8FF; box-shadow: 0 0 10px rgba(110, 150, 255, 0.4); }
+  #bar button:focus-visible { outline: 2px solid #78BEFF; outline-offset: 2px; }
+  #bar button:disabled { opacity: 0.4; cursor: default; box-shadow: none; }
+  #fit { font-size: 13px !important; }
+  #level { min-width: 52px; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; }
+  #hint { margin-left: auto; font-size: 12px; font-weight: 300; color: #9FB4DD; }
+
+  /* the window the image sits in: it scrolls only when the image is bigger than it */
+  #stage {
+    display: flex; overflow: auto; border-radius: 8px; background: #000;
+    border: 1px solid rgba(120, 190, 255, 0.3); cursor: zoom-in; user-select: none;
+  }
+  #stage { scrollbar-color: rgba(157, 184, 255, 0.6) #0A1028; }
+  #stage.zoomed { cursor: grab; }
+  #stage.dragging { cursor: grabbing; }
+  /* margin:auto centres the image, and unlike centring with flex it still scrolls fully when zoomed */
+  #stage img { display: block; margin: auto; flex: none; max-width: none; -webkit-user-drag: none; }
+  #stage.pixels img { image-rendering: pixelated; }
+
+  body.light { color: #0A0F1C; }
+  body.light #bar button { background: rgba(255, 255, 255, 0.75); color: #0A0F1C; border-color: rgba(10, 15, 28, 0.35); }
+  body.light #bar button:hover { border-color: #0A0F1C; box-shadow: 0 2px 8px rgba(10, 15, 28, 0.18); }
+  body.light #bar button:focus-visible { outline-color: #0A0F1C; }
+  body.light #hint { color: #141B2B; font-weight: 400; }
+  body.light #stage { border-color: rgba(10, 15, 28, 0.3); 
+  body.light #stage { scrollbar-color: rgba(10, 15, 28, 0.45) #E6EAF2; }
+</style>
+</head>
+<body class="__THEME__">
+  <div id="bar" role="toolbar" aria-label="Zoom">
+    <button id="out" title="Zoom out (-)" aria-label="Zoom out">&minus;</button>
+    <span id="level" aria-live="polite">Fit</span>
+    <button id="in" title="Zoom in (+)" aria-label="Zoom in">+</button>
+    <button id="fit" title="Show the whole image (0)">Fit</button>
+    <span id="hint">Ctrl/&#8984; + scroll or pinch to zoom &middot; drag or scroll to move &middot; double-click to zoom</span>
+  </div>
+  <div id="stage"><img id="img" src="__IMAGE__" alt="__LABEL__"></div>
+<script>
+  const stage = document.getElementById('stage'), img = document.getElementById('img');
+  const STEP = 1.5, MAX_PX = 16;          // zoom up to 16 screen pixels per image pixel
+  let z = 1;                              // 1 = the whole image fits
+  let fitW = 0, fitH = 0;
+
+  // The window is as tall as the browser allows (the pop-up's title and buttons need ~230px),
+  // so the whole image is visible without scrolling.
+  function layout() {
+    const nw = img.naturalWidth, nh = img.naturalHeight;
+    if (!nw) return;
+    let avail = 600;
+    try { avail = window.parent.innerHeight - 230; } catch (e) {}
+    const W = document.body.clientWidth - 2;              // minus the border
+    const H = Math.max(240, avail - document.getElementById('bar').offsetHeight - 12);
+    const k = Math.min(W / nw, H / nh);
+    fitW = nw * k; fitH = nh * k;
+    stage.style.height = Math.round(fitH) + 2 + 'px';
+    apply();
+  }
+  const maxZ = () => Math.max(1, MAX_PX * img.naturalWidth / fitW);
+
+  function apply() {
+    img.style.width = fitW * z + 'px';
+    img.style.height = fitH * z + 'px';
+    stage.classList.toggle('zoomed', z > 1);
+    stage.classList.toggle('pixels', fitW * z / img.naturalWidth >= 3);
+    document.getElementById('level').textContent = z <= 1 ? 'Fit' : Math.round(z * 100) + '%';
+    document.getElementById('out').disabled = z <= 1;
+    document.getElementById('in').disabled = z >= maxZ();
+  }
+
+  // Zoom to nz keeping the point (px, py) of the stage (in px) still; by default its centre
+  function zoomTo(nz, px = stage.clientWidth / 2, py = stage.clientHeight / 2) {
+    nz = Math.min(maxZ(), Math.max(1, nz));
+    const r = img.getBoundingClientRect(), s = stage.getBoundingClientRect();
+    // which spot of the image (0..1) is under the point
+    const fx = (s.left + px - r.left) / r.width, fy = (s.top + py - r.top) / r.height;
+    z = nz; apply();
+    const r2 = img.getBoundingClientRect();
+    stage.scrollLeft += (r2.left + fx * r2.width) - (s.left + px);
+    stage.scrollTop  += (r2.top + fy * r2.height) - (s.top + py);
+  }
+  const at = e => { const s = stage.getBoundingClientRect(); return [e.clientX - s.left, e.clientY - s.top]; };
+
+  document.getElementById('in').onclick = () => zoomTo(z * STEP);
+  document.getElementById('out').onclick = () => zoomTo(z / STEP);
+  document.getElementById('fit').onclick = () => zoomTo(1);
+
+  // Ctrl/Cmd + wheel and trackpad pinch zoom; a plain wheel scrolls the zoomed image
+  stage.addEventListener('wheel', e => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    zoomTo(z * Math.exp(-e.deltaY * 0.01), ...at(e));
+  }, { passive: false });
+
+  stage.addEventListener('dblclick', e => zoomTo(z > 1 ? 1 : 3, ...at(e)));
+
+  // drag to move around (also two-finger pinch on touch screens)
+  const pts = new Map();
+  let last = null, pinch = null;
+  stage.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    stage.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, e);
+    if (pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z };
+    } else last = e;
+    if (z > 1) stage.classList.add('dragging');
+  });
+  stage.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, e);
+    if (pts.size === 2 && pinch) {
+      const [a, b] = [...pts.values()];
+      const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      zoomTo(pinch.z * d / pinch.d, ...at({ clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 }));
+    } else if (last) {
+      stage.scrollLeft -= e.clientX - last.clientX;
+      stage.scrollTop -= e.clientY - last.clientY;
+      last = e;
+    }
+  });
+  const end = e => {
+    pts.delete(e.pointerId);
+    if (pts.size < 2) pinch = null;
+    last = pts.size === 1 ? [...pts.values()][0] : null;
+    if (!pts.size) stage.classList.remove('dragging');
+  };
+  stage.addEventListener('pointerup', end);
+  stage.addEventListener('pointercancel', end);
+
+  document.addEventListener('keydown', e => {
+    if (e.key === '+' || e.key === '=') zoomTo(z * STEP);
+    else if (e.key === '-' || e.key === '_') zoomTo(z / STEP);
+    else if (e.key === '0') zoomTo(1);
+  });
+
+  if (img.complete) layout(); else img.addEventListener('load', layout);
+  // keep "fit" correct when the browser window changes size
+  // (the zoom level is kept; only the size of "fit" changes)
+  function refit() { const keep = z; z = 1; layout(); if (keep > 1) zoomTo(keep); }
+  let lastW = 0;
+  new ResizeObserver(() => { const w = document.body.clientWidth; if (w !== lastW) { lastW = w; refit(); } }).observe(document.body);
+  try { if (window.parent !== window) window.parent.addEventListener('resize', refit); } catch (e) {}
+</script>
+</body>
+</html>

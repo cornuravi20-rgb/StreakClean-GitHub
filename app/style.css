@@ -1,0 +1,352 @@
+/*
+  StreakClean styles. Colours:
+    navy  #070B1A   blue  #78BEFF   pale text  #CFE0FF   amber (detections)  #FFB86B
+*/
+
+/* ---------- Model name colours (dark theme; light.css overrides the same variables) ---------- */
+:root {
+  /* Specula IV-R: "moonlight silver" */
+  --sc-ivr-grad: linear-gradient(90deg, #DCE6F2, #93A8C4);
+  --sc-ivr-solid: #DCE6F2;                    /* fallback where gradient text is not supported */
+  --sc-ivr-size: auto;
+  --sc-ivr-motion: none;
+  /* Specula V-R: "aurora", a slow shimmer (the gradient loops, so it can scroll seamlessly) */
+  --sc-vr-grad: linear-gradient(90deg, #6EE7B7, #5EEAD4, #7DD3FC, #C4B5FD, #6EE7B7);
+  --sc-vr-solid: #5EEAD4;
+  --sc-vr-size: 200% auto;
+  --sc-vr-motion: sc-aurora 7s linear infinite;
+  /* the "✦ Star-preserving restoration" line under the model name */
+  --sc-model-note: #B9CBEE;
+  /* The Model menu (its box and open list) is drawn by Streamlit on a dark surface in BOTH themes
+     (.streamlit/config.toml has base = "dark"; light.css does not restyle it), so the names inside
+     it always use the dark-theme colours. light.css deliberately leaves these alone. */
+  --sc-menu-ivr-grad: linear-gradient(90deg, #DCE6F2, #93A8C4);
+  --sc-menu-ivr-solid: #DCE6F2;
+  --sc-menu-ivr-size: auto;
+  --sc-menu-ivr-motion: none;
+  --sc-menu-vr-grad: linear-gradient(90deg, #6EE7B7, #5EEAD4, #7DD3FC, #C4B5FD, #6EE7B7);
+  --sc-menu-vr-solid: #5EEAD4;
+  --sc-menu-vr-size: 200% auto;
+  --sc-menu-vr-motion: sc-aurora 7s linear infinite;
+}
+
+/* ---------- Page background: a starfield behind everything ---------- */
+.stApp {
+  background-color: #070B1A;
+  font-family: 'Montserrat', 'Segoe UI', sans-serif;
+  background-image:
+    radial-gradient(1.3px 1.3px at 31px 47px, rgba(235, 242, 255, 0.85), transparent 100%),
+    radial-gradient(1px 1px at 173px 121px, rgba(235, 242, 255, 0.6), transparent 100%),
+    radial-gradient(1.6px 1.6px at 262px 233px, rgba(160, 205, 255, 0.8), transparent 100%),
+    radial-gradient(1px 1px at 97px 289px, rgba(235, 242, 255, 0.5), transparent 100%),
+    radial-gradient(1.2px 1.2px at 351px 61px, rgba(235, 242, 255, 0.55), transparent 100%),
+    radial-gradient(1px 1px at 409px 343px, rgba(160, 205, 255, 0.6), transparent 100%),
+    radial-gradient(1.4px 1.4px at 67px 407px, rgba(255, 240, 220, 0.6), transparent 100%),
+    radial-gradient(1px 1px at 233px 17px, rgba(235, 242, 255, 0.45), transparent 100%);
+  background-size: 443px 449px, 331px 337px, 521px 509px, 379px 383px, 467px 461px, 557px 547px, 419px 431px, 293px 307px;
+}
+/* a second layer of stars that slowly twinkles */
+.stApp::before {
+  content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background-image:
+    radial-gradient(1.5px 1.5px at 120px 80px, rgba(235, 242, 255, 0.9), transparent 100%),
+    radial-gradient(1.2px 1.2px at 300px 260px, rgba(160, 205, 255, 0.9), transparent 100%),
+    radial-gradient(1.3px 1.3px at 480px 150px, rgba(235, 242, 255, 0.8), transparent 100%);
+  background-size: 613px 587px, 701px 673px, 829px 811px;
+  animation: twinkle 6s ease-in-out infinite alternate;
+}
+@keyframes twinkle { from { opacity: 0.15; } to { opacity: 0.9; } }
+
+/* "Deeper void": with Specula V-R (html[data-sc-model="void"], set by sky.html from app.py) a dark
+   veil settles over the sky, a little deeper towards the edges. It sits above the starfield and
+   below the page content, so it only dims; it eases in and out over 0.6 s. Dark theme only. */
+.stApp::after {
+  content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background: radial-gradient(ellipse 75% 70% at 50% 35%, rgba(2, 4, 12, 0.28) 0%, rgba(2, 4, 12, 0.5) 100%);
+  opacity: 0; transition: opacity 0.6s ease;
+}
+html[data-sc-model="void"]:not([data-sc-theme="light"]) .stApp::after { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .stApp::after { transition: none; } }
+
+/* Streamlit's own layers must be see-through so the stars show */
+[data-testid="stAppViewContainer"], [data-testid="stMain"], header[data-testid="stHeader"] { background: transparent; }
+/* hide Streamlit's menu and deploy button, but keep the arrow that reopens a closed sidebar */
+[data-testid="stToolbarActions"], [data-testid="stAppDeployButton"], [data-testid="stMainMenu"],
+[data-testid="stDecoration"] { display: none; }
+[data-testid="stExpandSidebarButton"] { border: 1px solid rgba(120, 190, 255, 0.4); border-radius: 8px; }
+[data-testid="stExpandSidebarButton"] span { color: #CFE0FF; }
+/* the invisible top bar must not block clicks on the navigation underneath it */
+header[data-testid="stHeader"], header[data-testid="stHeader"] * { pointer-events: none; }
+header[data-testid="stHeader"] button { pointer-events: auto; }
+.block-container { padding-top: 1.2rem; padding-bottom: 4rem; max-width: 1500px; }
+iframe { color-scheme: normal; }
+/* the animated starfield from sky.html: fixed behind the page content, never catches clicks */
+#sc-sky { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 0; }
+[data-testid="stAppViewContainer"] { position: relative; z-index: 1; }
+.st-key-sky, [data-testid="stLayoutWrapper"]:has(> .st-key-sky) {
+  position: absolute; width: 0; height: 0; overflow: hidden;     /* out of the layout: no gap at the top */
+}                 /* keeps the embedded animations see-through */
+
+/* ---------- Text ---------- */
+/* use Montserrat for all words (icons keep their own icon font) */
+.stApp p, .stApp li, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp input, .stApp textarea,
+.stApp [data-testid="stMarkdownContainer"], .stApp [data-testid="stCaptionContainer"],
+.stApp [data-testid="stImageCaption"], .stApp [data-testid="stWidgetLabel"] {
+  font-family: 'Montserrat', 'Segoe UI', sans-serif;
+}
+.stApp .page-title { font-weight: 300 !important; font-size: 2.1rem !important; letter-spacing: 0.04em; color: #EBF2FF; margin: 1.6rem 0 0.2rem; padding: 0; }
+.stApp .section-title { font-weight: 400 !important; font-size: 1.2rem !important; letter-spacing: 0.03em; color: #EBF2FF; margin: 2.2rem 0 0.4rem; padding: 0; }
+.stApp .section-title.first { margin-top: 0.3rem; }
+.stApp .chart-title { font-weight: 400 !important; font-size: 1rem !important; color: #EBF2FF; margin: 1.4rem 0 0; padding: 0; }
+.lead { color: #B9CBEE; font-weight: 300; font-size: 1.05rem; line-height: 1.65; max-width: 68ch; margin: 0.2rem 0 0.8rem; }
+.body { color: #B9CBEE; font-weight: 300; font-size: 0.98rem; line-height: 1.65; max-width: 60ch; }
+.quiet { color: #8FA3CC; font-weight: 300; font-size: 0.9rem; margin: 0.1rem 0 0.6rem; }
+.intro-line { text-align: center; color: #B9CBEE; font-weight: 300; font-size: 1.05rem; margin: 0 0 1.6rem; }
+.stApp code { color: #CFE9FF; background: rgba(120, 190, 255, 0.12); border-radius: 4px; padding: 1px 6px; }
+.steps { color: #B9CBEE; font-weight: 300; line-height: 1.65; max-width: 68ch; padding-left: 1.3rem; }
+.steps li { margin-bottom: 0.55rem; }
+.steps b, .body b { color: #EBF2FF; font-weight: 400; }
+
+/* ---------- Navigation bar ---------- */
+.st-key-nav { border-bottom: 1px solid rgba(120, 190, 255, 0.16); padding-bottom: 0.5rem; }
+.brand { font-weight: 300; font-size: 1.35rem; letter-spacing: 0.14em; color: #EBF2FF; }
+.brand span { color: #78BEFF; }
+.st-key-nav .stButton > button {
+  background: transparent; border: none; border-radius: 0; box-shadow: none;
+  color: #9FB4DD; font-weight: 300; letter-spacing: 0.08em; padding: 0.4rem 0;
+  border-bottom: 2px solid transparent;
+  transition: color 0.3s ease, border-color 0.3s ease, background-color 0.3s ease;
+}
+.st-key-nav .stButton > button:hover { color: #FFFFFF; background: transparent; border-color: rgba(120, 190, 255, 0.4); }
+.st-key-nav .stButton > button[kind="primary"] {
+  color: #FFFFFF; border-bottom: 2px solid #78BEFF; background: transparent; box-shadow: none;
+}
+.st-key-nav .stButton > button:focus-visible { outline: 2px solid #78BEFF; outline-offset: 2px; }
+/* no filled box while a tab is being clicked or keeps focus */
+.st-key-nav .stButton > button:focus, .st-key-nav .stButton > button:active { background: transparent; }
+
+/* the light / dark switch at the end of the navigation bar */
+.st-key-nav .st-key-theme_switch .stButton button {
+  border: 1px solid rgba(120, 190, 255, 0.4); border-radius: 999px; padding: 0.3rem 0.8rem; color: #CFE0FF;
+  background: transparent; white-space: nowrap;
+}
+.st-key-nav .st-key-theme_switch .stButton button:focus:not(:hover),
+.st-key-nav .st-key-theme_switch .stButton button:active { background: transparent; color: #CFE0FF; }
+.st-key-nav .st-key-theme_switch .stButton button * { white-space: nowrap; }
+.st-key-nav .st-key-theme_switch .stButton button:hover { border-color: #A9C4FF; color: #FFFFFF; }
+
+/* ---------- Sidebar ---------- */
+section[data-testid="stSidebar"] { background: #0A1128; border-right: 1px solid rgba(120, 190, 255, 0.18); }
+section[data-testid="stSidebar"] h2 { color: #CFE0FF; font-weight: 300; letter-spacing: 0.08em; }
+
+/* ---------- Upload box ---------- */
+[data-testid="stFileUploaderDropzone"] {
+  background: rgba(14, 22, 48, 0.6);
+  border: 1.5px dashed rgba(120, 190, 255, 0.45);
+  border-radius: 16px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+[data-testid="stFileUploaderDropzone"]:hover { border-color: #78BEFF; box-shadow: 0 0 18px rgba(110, 150, 255, 0.25); }
+
+/* ---------- Ordinary buttons (samples, downloads, "run again") ---------- */
+.stButton > button, .stDownloadButton > button {
+  background: rgba(10, 16, 40, 0.6); color: #CFE0FF;
+  border: 1px solid rgba(120, 190, 255, 0.4); border-radius: 999px;
+  font-weight: 300; letter-spacing: 0.04em;
+  transition: border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+.stButton > button:hover, .stDownloadButton > button:hover { border-color: #A9C4FF; color: #FFFFFF; background: rgba(10, 16, 40, 0.6); }
+/* no solid colour flash while a button is held down */
+.stButton > button:active, .stDownloadButton > button:active { background: rgba(10, 16, 40, 0.6); color: #FFFFFF; }
+.stButton > button[kind="primary"], .stDownloadButton > button[kind="primary"] {
+  border-color: #78BEFF; color: #FFFFFF; box-shadow: 0 0 12px rgba(110, 150, 255, 0.45);
+}
+
+/* ---------- Sample images ---------- */
+.st-key-samples { margin: 0.4rem 0 1.4rem; }
+.st-key-samples img { border-radius: 8px; border: 1px solid rgba(120, 190, 255, 0.25); }
+.st-key-samples .stButton > button { font-size: 0.9rem; padding: 0.25rem 0.5rem; }
+
+/* ---------- The "Initiate StarClean" button: glowing pill ---------- */
+.st-key-initiate, .st-key-initiate [data-testid="stElementContainer"] { width: 100%; align-items: center; }
+.st-key-initiate .stButton { width: 100%; display: flex; justify-content: center; margin: 0.6rem 0 2rem; }
+.st-key-initiate .stButton > button {
+  width: auto;
+  background: rgba(10, 16, 40, 0.75);
+  color: #CFE9FF;
+  border: 1.5px solid #7D9BFF;
+  border-radius: 999px;
+  padding: 0.85rem 2.6rem;
+  font-size: 1.15rem;
+  font-weight: 300;
+  letter-spacing: 0.06em;
+  box-shadow: 0 0 14px rgba(110, 140, 255, 0.55), inset 0 0 12px rgba(110, 140, 255, 0.18);
+  animation: pulse 2.4s ease-in-out infinite;      /* gentle pulse once an image is ready */
+}
+.st-key-initiate .stButton > button p { font-size: 1.15rem; }
+.st-key-initiate .stButton > button:hover:not(:disabled) {
+  color: #ffffff; border-color: #A9C4FF; animation: none;
+  box-shadow: 0 0 26px rgba(130, 165, 255, 0.9), inset 0 0 16px rgba(130, 165, 255, 0.3);
+}
+.st-key-initiate .stButton > button:disabled { opacity: 0.4; box-shadow: none; animation: none; }
+.st-key-initiate .stButton > button {
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease,
+              color 0.3s ease, border-color 0.3s ease, background-color 0.3s ease, opacity 0.3s ease;
+  will-change: transform;
+}
+/* pressed: a soft push instead of Streamlit's own flash */
+.st-key-initiate .stButton > button:active:not(:disabled) { transform: scale(0.97); background: rgba(10, 16, 40, 0.75); }
+.st-key-initiate .stButton > button:focus:not(:hover):not(:active) { color: #CFE9FF; border-color: #7D9BFF; }
+/* while the photo is being processed the button stays lit and ignores more clicks */
+.sc-busy .st-key-initiate .stButton > button {
+  pointer-events: none; animation: none; color: #ffffff !important; border-color: #A9C4FF !important;
+  box-shadow: 0 0 26px rgba(130, 165, 255, 0.9), inset 0 0 16px rgba(130, 165, 255, 0.3);
+}
+
+/* Covers the preview while Streamlit swaps in the scan animation (added by scan.html),
+   so the photo never blinks out. A faint shimmer shows the image is being processed. */
+.sc-ghost {
+  position: fixed; z-index: 999; pointer-events: none; box-sizing: border-box; overflow: hidden;
+  border-radius: 10px; border: 1px solid rgba(120, 190, 255, 0.55);
+  box-shadow: 0 0 22px rgba(110, 150, 255, 0.35), 0 0 2px rgba(190, 220, 255, 0.8);
+  transition: opacity 0.4s ease;
+}
+.sc-ghost img { display: block; width: 100%; height: 100%; }
+.sc-ghost::after {
+  content: ''; position: absolute; inset: 0; opacity: 0;
+  background: linear-gradient(105deg, transparent 35%, rgba(190, 220, 255, 0.14) 50%, transparent 65%);
+  background-size: 300% 100%;
+  animation: sc-shimmer 1.8s ease-in-out 1s infinite;    /* starts once the comet has finished its lap */
+}
+.sc-ghost.out { opacity: 0; }
+.sc-ghost.light { border-color: rgba(10, 15, 28, 0.55); box-shadow: 0 6px 22px rgba(10, 15, 28, 0.22); }
+.sc-ghost.light::after { background-image: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.28) 50%, transparent 65%); }
+@keyframes sc-shimmer {
+  0%   { opacity: 1; background-position: 100% 0; }
+  100% { opacity: 1; background-position: 0% 0; }
+}
+@keyframes pulse {
+  0%, 100% { box-shadow: 0 0 14px rgba(110, 140, 255, 0.55), inset 0 0 12px rgba(110, 140, 255, 0.18); }
+  50%      { box-shadow: 0 0 28px rgba(130, 165, 255, 0.95), inset 0 0 16px rgba(130, 165, 255, 0.3); }
+}
+
+/* The comet that races once around "Initiate StarClean" when it is clicked (added by scan.html) */
+.sc-comet { position: fixed; z-index: 1000; pointer-events: none; animation: comet-fade 1s ease forwards; }
+.sc-comet svg { display: block; overflow: visible; }
+.sc-comet rect { fill: none; stroke-linecap: round;
+                 animation: 1s cubic-bezier(0.45, 0.05, 0.25, 1) forwards; }
+.sc-comet .tail { stroke: rgba(125, 165, 255, 0.35); stroke-width: 5; filter: blur(1.5px);
+                  stroke-dasharray: 22 78; animation-name: comet-tail; }
+.sc-comet .body { stroke: rgba(195, 222, 255, 0.85); stroke-width: 2.4; stroke-dasharray: 10 90; animation-name: comet-body; }
+.sc-comet .head { stroke: #FFFFFF; stroke-width: 3.2; stroke-dasharray: 1.5 98.5; animation-name: comet-head;
+                  filter: drop-shadow(0 0 4px #BFD8FF) drop-shadow(0 0 10px rgba(120, 170, 255, 0.9)); }
+.sc-comet.light .tail { stroke: rgba(22, 52, 98, 0.25); }
+.sc-comet.light .body { stroke: rgba(10, 15, 28, 0.7); }
+.sc-comet.light .head { stroke: #0A0F1C; filter: drop-shadow(0 0 4px rgba(10, 15, 28, 0.5)); }
+/* the outline counts as 100 units; each stroke starts with its front edge at 0 and travels one full lap */
+@keyframes comet-tail { from { stroke-dashoffset: 22; } to { stroke-dashoffset: -78; } }
+@keyframes comet-body { from { stroke-dashoffset: 10; } to { stroke-dashoffset: -90; } }
+@keyframes comet-head { from { stroke-dashoffset: 1.5; } to { stroke-dashoffset: -98.5; } }
+@keyframes comet-fade { 0% { opacity: 0; } 12% { opacity: 1; } 82% { opacity: 1; } 100% { opacity: 0; } }
+
+/* ---------- Headline numbers ---------- */
+.stat-row { display: flex; flex-wrap: wrap; gap: 0; margin: 1rem 0 1.4rem;
+            border-top: 1px solid rgba(120, 190, 255, 0.16); border-bottom: 1px solid rgba(120, 190, 255, 0.16); }
+.stat { flex: 1 1 130px; padding: 1rem 1.2rem 0.9rem 0; }
+.stat + .stat { padding-left: 1.2rem; border-left: 1px solid rgba(120, 190, 255, 0.12); }
+.stat-value { font-weight: 300; font-size: 1.9rem; color: #EBF2FF; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.stat-label { font-weight: 300; font-size: 0.85rem; color: #8FA3CC; margin-top: 0.3rem; }
+/* the "?" after a score's name: click it for a short definition (click again to close) */
+.stat-help { display: inline-block; position: relative; margin-left: 0.4rem; vertical-align: 1px; }
+.stat-help summary {
+  list-style: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  width: 15px; height: 15px; border-radius: 50%; border: 1px solid rgba(143, 163, 204, 0.6);
+  font-size: 0.66rem; font-weight: 400; line-height: 1; color: #8FA3CC; user-select: none;
+  transition: color 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+}
+.stat-help summary::-webkit-details-marker { display: none; }
+.stat-help summary:hover, .stat-help[open] summary { color: #EBF2FF; border-color: #78BEFF; background: rgba(120, 190, 255, 0.15); }
+.stat-help summary:focus-visible { outline: 2px solid #78BEFF; outline-offset: 2px; }
+.stat-tip {
+  position: absolute; top: calc(100% + 8px); left: -10px; z-index: 50; width: 240px;
+  padding: 0.6rem 0.75rem; border-radius: 8px; background: #0E1630; border: 1px solid rgba(120, 190, 255, 0.3);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  font-size: 0.8rem; font-weight: 300; line-height: 1.45; color: #CFE0FF; white-space: normal;
+}
+.stat:nth-last-child(-n+2) .stat-tip { left: auto; right: -10px; }   /* keep the last ones on screen */
+.stat-row:has(.stat-help[open]) { position: relative; z-index: 20; }  /* the open definition sits above the charts */
+
+/* ---------- Result images ---------- */
+.st-key-triptych img { border-radius: 8px; border: 1px solid rgba(120, 190, 255, 0.3); }
+[data-testid="stImageCaption"] { color: #9FB4DD; font-weight: 300; }
+/* Clicking a result image opens it large (app.py: open_large). Its "Open ... larger" button is
+   stretched, invisible, over the picture; Streamlit's own fullscreen button is hidden here. */
+.st-key-triptych [data-testid="stElementToolbar"] { display: none; }
+.st-key-triptych [class*="st-key-pic_"] { position: relative; }
+.st-key-triptych [class*="st-key-open_"] { position: absolute; inset: 0; z-index: 2; margin: 0; }
+.st-key-triptych [class*="st-key-open_"] .stButton,
+.st-key-triptych [class*="st-key-open_"] button {
+  width: 100%; height: 100%; min-height: 0; padding: 0; opacity: 0; cursor: zoom-in;
+}
+.st-key-triptych [class*="st-key-open_"] button:focus-visible { opacity: 1; background: transparent !important;
+  color: transparent !important; outline: 2px solid #78BEFF; outline-offset: 2px; }
+.st-key-triptych [class*="st-key-pic_"] img { transition: box-shadow 0.2s, border-color 0.2s; }
+.st-key-triptych [class*="st-key-pic_"]:hover img { border-color: rgba(120, 190, 255, 0.8);
+  box-shadow: 0 0 16px rgba(110, 150, 255, 0.45); }
+
+/* ---------- Model names: gradient text (colours from the variables at the top) ---------- */
+/* .sc-name-ivr = Specula IV-R, .sc-name-vr = Specula V-R. app.py puts these classes on every
+   model name (sidebar, Results, Metrics, About) and colours the Model menu with the same
+   variables. Where gradient text is not supported the name falls back to a solid colour. */
+.stApp .sc-name-ivr { color: var(--sc-ivr-solid); }
+.stApp .sc-name-vr  { color: var(--sc-vr-solid); }
+@supports (-webkit-background-clip: text) or (background-clip: text) {
+  .stApp .sc-name {
+    -webkit-background-clip: text; background-clip: text;
+    -webkit-text-fill-color: transparent; color: transparent;
+  }
+  .stApp .sc-name-ivr { background-image: var(--sc-ivr-grad); background-size: var(--sc-ivr-size);
+                        animation: var(--sc-ivr-motion); }
+  .stApp .sc-name-vr  { background-image: var(--sc-vr-grad); background-size: var(--sc-vr-size);
+                        animation: var(--sc-vr-motion); }
+}
+@keyframes sc-aurora { from { background-position: 0% 50%; } to { background-position: -200% 50%; } }
+.sc-model { margin: -0.4rem 0 0.8rem; font-size: 0.95rem; font-weight: 600; }
+.stApp .sc-model-note { margin: -0.6rem 0 0.8rem; font-size: 0.75rem; color: var(--sc-model-note); }
+
+/* ---------- Model effects (played by sky.html when you switch model) ---------- */
+/* "First Light": the twinkling star layer goes out of focus with the starfield */
+.stApp::before { filter: blur(var(--sc-focus, 0px)); }
+/* "Starfall" on pages without the big title: a shine sweeps across the brand in the nav bar */
+.stApp .brand.sc-shimmer, .stApp .brand.sc-shimmer span {
+  color: transparent !important; -webkit-background-clip: text; background-clip: text;
+  background-image: linear-gradient(110deg, #EBF2FF 0%, #EBF2FF 38%, #FFFFFF 50%, #EBF2FF 62%, #EBF2FF 100%);
+  background-size: 300% 100%; background-position: 100% 0;
+  animation: sc-brand-shine 1.8s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+.stApp .brand.sc-shimmer span {
+  background-image: linear-gradient(110deg, #78BEFF 0%, #78BEFF 38%, #FFFFFF 50%, #78BEFF 62%, #78BEFF 100%);
+}
+.stApp .brand.sc-shimmer { animation-name: sc-brand-shine, sc-brand-glow; }
+@keyframes sc-brand-shine { from { background-position: 100% 0; } to { background-position: 0% 0; } }
+@keyframes sc-brand-glow {
+  0%, 100% { filter: none; }
+  50%      { filter: drop-shadow(0 0 8px rgba(120, 190, 255, 0.75)); }
+}
+
+/* ---------- Pages ease in instead of popping up (plays when a page is opened) ---------- */
+@keyframes sc-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.stApp .page-title { animation: sc-rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.stApp .lead       { animation: sc-rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both; }
+.stApp .stat-row   { animation: sc-rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both; }
+.st-key-triptych   { animation: sc-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.18s backwards; }
+
+/* ---------- Respect "reduce motion" ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .stApp::before, .st-key-initiate .stButton > button { animation: none; }
+  .sc-comet { display: none; }
+  .sc-ghost::after { animation: none; }
+  .stApp .page-title, .stApp .lead, .stApp .stat-row, .st-key-triptych { animation: none; }
+  .stApp .brand.sc-shimmer, .stApp .brand.sc-shimmer span { animation: none; background-position: 50% 0; }
+  .stApp .sc-name, .stApp input[aria-label="Model"], [role="listbox"][aria-label="Model"] [data-item-hl] { animation: none !important; }
+}

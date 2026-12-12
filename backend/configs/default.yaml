@@ -1,0 +1,31 @@
+data:
+  patch_size: 256
+  stride: 256
+  split: {train: 0.7, val: 0.15, test: 0.15}  # split by source image
+  seed: 42
+
+synth:
+  types: null            # list such as [solid, dashed]; null = all eight (faint and beaded a bit more often)
+  p_empty: 0.1           # share of trail-free samples
+  p_distractor: 0.45     # chance of unmasked look-alikes: star spikes, long spikes, halos, bent lines, edge glows, hot pixels
+  params:                # null = default. Preset name, number, or [min, max]
+    angle: null          # degrees: any, horizontal, vertical, diagonal
+    length: null         # short, medium, long, very_long
+    width: null          # thin, medium, thick, very_thick
+    brightness: null     # faint, medium, bright, very_bright
+    blur: null           # none, slight, medium, heavy
+    color: null          # white, blue, or a list of both
+    transparency: null   # opaque, semi, ghost
+    position: null       # anywhere, center
+    n_trails: null       # number, [min, max], or {1: 0.7, 2: 0.2, 3: 0.1}
+
+model:
+  in_channels: 1         # set 3 if the patches are RGB
+  base: 16
+
+train:
+  batch_size: 16
+  epochs: 50
+  lr: 0.001
+  patience: 8            # stop after this many epochs without a better val IoU
+  num_workers: 2         # data loading processes; 0 if the Mac complains

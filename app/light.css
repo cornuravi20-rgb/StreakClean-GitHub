@@ -1,0 +1,196 @@
+/*
+  StreakClean light theme. Loaded on top of style.css only when "Light theme" is on.
+  Everything is very dark ink on a pale sky; only the charts use colour.
+    sky  #F4F6FA   sidebar  #E7EBF2   ink  #0A0F1C   body text  #141B2B   quiet text  #1F2738
+*/
+
+/* ---------- Model name colours (overrides the dark ones at the top of style.css) ---------- */
+:root {
+  --sc-ivr-grad: linear-gradient(90deg, #34445C, #5F7190);            /* Specula IV-R, silver */
+  --sc-ivr-solid: #34445C;
+  --sc-vr-grad: linear-gradient(90deg, #0B7A55, #0B7C93, #6D4AE0);    /* Specula V-R, aurora */
+  --sc-vr-solid: #0B7A55;
+  --sc-vr-size: 100% auto;      /* this gradient does not loop back to its first colour, so it */
+  --sc-vr-motion: none;         /* stays still: scrolling it would show a hard seam */
+  --sc-model-note: #1F2738;
+}
+
+/* ---------- Page background: dark stars on a pale sky ---------- */
+.stApp {
+  background-color: #F4F6FA;
+  color: #0A0F1C;
+  background-image:
+    radial-gradient(1.3px 1.3px at 31px 47px, rgba(10, 15, 28, 0.55), transparent 100%),
+    radial-gradient(1px 1px at 173px 121px, rgba(10, 15, 28, 0.4), transparent 100%),
+    radial-gradient(1.6px 1.6px at 262px 233px, rgba(10, 15, 28, 0.5), transparent 100%),
+    radial-gradient(1px 1px at 97px 289px, rgba(10, 15, 28, 0.35), transparent 100%),
+    radial-gradient(1.2px 1.2px at 351px 61px, rgba(10, 15, 28, 0.4), transparent 100%),
+    radial-gradient(1px 1px at 409px 343px, rgba(10, 15, 28, 0.4), transparent 100%),
+    radial-gradient(1.4px 1.4px at 67px 407px, rgba(10, 15, 28, 0.45), transparent 100%),
+    radial-gradient(1px 1px at 233px 17px, rgba(10, 15, 28, 0.3), transparent 100%);
+}
+.stApp::before {
+  background-image:
+    radial-gradient(1.5px 1.5px at 120px 80px, rgba(10, 15, 28, 0.6), transparent 100%),
+    radial-gradient(1.2px 1.2px at 300px 260px, rgba(10, 15, 28, 0.6), transparent 100%),
+    radial-gradient(1.3px 1.3px at 480px 150px, rgba(10, 15, 28, 0.55), transparent 100%);
+}
+
+/* ---------- Text: all very dark ---------- */
+.stApp p, .stApp li, .stApp label, .stApp span, .stApp small,
+.stApp [data-testid="stMarkdownContainer"], .stApp [data-testid="stCaptionContainer"],
+.stApp [data-testid="stWidgetLabel"] { color: #141B2B; }
+.stApp .page-title, .stApp .section-title, .stApp .chart-title { color: #0A0F1C; font-weight: 400 !important; }
+.stApp .lead, .stApp .body, .stApp .steps, .stApp .intro-line { color: #141B2B; font-weight: 400; }
+.stApp .quiet, .stApp [data-testid="stCaptionContainer"] { color: #1F2738; font-weight: 400; }
+.stApp .steps b, .stApp .body b { color: #0A0F1C; font-weight: 600; }
+.stApp code { color: #0A0F1C; background: rgba(10, 15, 28, 0.08); }
+.stApp svg.icon, .stApp [data-testid="stTooltipIcon"] svg { color: #0A0F1C; stroke: #0A0F1C; opacity: 1; }
+.stApp [data-testid="stTooltipIcon"] svg * { stroke: #0A0F1C; }
+.stApp [data-testid="stCaptionContainer"] { opacity: 1; }
+
+/* ---------- Navigation bar ---------- */
+.st-key-nav { border-bottom-color: rgba(10, 15, 28, 0.2); }
+.stApp .brand, .stApp .brand span { color: #0A0F1C; }
+.stApp .brand { font-weight: 400; }
+.stApp .brand span { font-weight: 600; }
+.st-key-nav .stButton > button, .st-key-nav .stButton > button p { color: #1F2738; font-weight: 400; }
+.st-key-nav .stButton > button:hover, .st-key-nav .stButton > button:hover p { color: #0A0F1C; border-color: rgba(10, 15, 28, 0.4); }
+.st-key-nav .stButton > button[kind="primary"], .st-key-nav .stButton > button[kind="primary"] p {
+  color: #0A0F1C; font-weight: 600; border-bottom-color: #0A0F1C;
+}
+.st-key-nav .stButton > button:focus-visible { outline-color: #0A0F1C; }
+.st-key-nav .stButton > button:focus, .st-key-nav .stButton > button:active,
+.st-key-nav .stButton > button:focus:not(:active) { background: transparent !important; }
+/* hovering a tab: black box with white text, so it is clear the tab can be clicked */
+.st-key-nav .stButton > button:hover, .st-key-nav .stButton > button:hover:focus,
+.st-key-nav .stButton > button:active {
+  background: #0A0F1C !important; border-radius: 6px; border-color: #0A0F1C;
+}
+.st-key-nav .stButton > button:hover *, .st-key-nav .stButton > button:active *,
+.st-key-nav .stButton > button:hover, .st-key-nav .stButton > button:active { color: #FFFFFF !important; }
+
+.st-key-nav .st-key-theme_switch .stButton button,
+.st-key-nav .st-key-theme_switch .stButton button:focus,
+.st-key-nav .st-key-theme_switch .stButton button:active {
+  background: transparent !important; border: 1px solid rgba(10, 15, 28, 0.5); color: #0A0F1C !important;
+}
+.st-key-nav .st-key-theme_switch .stButton button:hover {
+  border-color: #0A0F1C; background: #0A0F1C !important; color: #FFFFFF !important;
+}
+.st-key-nav .st-key-theme_switch .stButton button:hover * { color: #FFFFFF !important; }
+
+/* ---------- Sidebar ---------- */
+section[data-testid="stSidebar"] { background: #E7EBF2; border-right-color: rgba(10, 15, 28, 0.14); }
+section[data-testid="stSidebar"] h2 { color: #0A0F1C; font-weight: 400; }
+[data-testid="stExpandSidebarButton"] { background: #FFFFFF; border-color: rgba(10, 15, 28, 0.45); }
+[data-testid="stExpandSidebarButton"] span, [data-testid="stSidebarCollapseButton"] span { color: #0A0F1C !important; }
+[data-testid="stSidebarCollapseButton"] svg, [data-testid="stExpandSidebarButton"] svg,
+[data-testid="stSidebarCollapsedControl"] svg { color: #0A0F1C; }
+
+/* the sensitivity slider: brightness(0) turns Streamlit's blue track and thumb black,
+   keeping the filled / unfilled split (the unfilled part was see-through, so it stays grey) */
+.stApp [data-testid="stSlider"] .e13xtgje5,
+.stApp [data-testid="stSlider"] [role="group"] > div > div:first-child,
+.stApp [data-testid="stSlider"] [role="group"] [style*="translate"] { filter: brightness(0); }
+.stApp [data-testid="stSliderThumbValue"] p, .stApp [data-testid="stSliderTickBar"] p { color: #0A0F1C; }
+
+/* toggles ("Light theme", "Show the plain mask"): grey track when off, black when on */
+.stApp [data-testid="stCheckbox"] label > div:first-of-type { background: rgba(10, 15, 28, 0.28) !important; }
+.stApp [data-testid="stCheckbox"] label:has(input:checked) > div:first-of-type { background: #0A0F1C !important; }
+.stApp [data-testid="stCheckbox"] label > div:first-of-type > div { background: #FFFFFF !important; }
+
+/* ---------- Upload box ---------- */
+[data-testid="stFileUploaderDropzone"] { background: rgba(255, 255, 255, 0.75); border-color: rgba(10, 15, 28, 0.45); }
+[data-testid="stFileUploaderDropzone"]:hover { border-color: #0A0F1C; box-shadow: 0 0 14px rgba(10, 15, 28, 0.15); }
+[data-testid="stFileUploaderDropzone"] *, [data-testid="stFileUploaderFile"] * { color: #141B2B; }
+[data-testid="stFileUploaderDropzone"] button { background: #FFFFFF; border-color: rgba(10, 15, 28, 0.45); }
+
+/* ---------- Ordinary buttons ---------- */
+.stButton > button, .stDownloadButton > button {
+  background: rgba(255, 255, 255, 0.8); color: #0A0F1C; border-color: rgba(10, 15, 28, 0.45); font-weight: 400;
+}
+.stApp .stButton > button *, .stApp .stDownloadButton > button * { color: inherit; }
+.stButton > button:hover, .stDownloadButton > button:hover { background: #FFFFFF; color: #0A0F1C; border-color: #0A0F1C; }
+.stButton > button[kind="primary"], .stDownloadButton > button[kind="primary"] {
+  background: #0A0F1C; border-color: #0A0F1C; color: #FFFFFF; box-shadow: 0 2px 10px rgba(10, 15, 28, 0.25);
+}
+.stButton > button[kind="primary"]:hover, .stDownloadButton > button[kind="primary"]:hover { background: #1F2738; color: #FFFFFF; }
+.stButton > button:active, .stDownloadButton > button:active { background: #FFFFFF; color: #0A0F1C; }
+.stButton > button[kind="primary"]:active, .stDownloadButton > button[kind="primary"]:active { background: #1F2738; color: #FFFFFF; }
+
+/* segmented control ("Side by side" / "Slider") */
+.stApp [data-testid="stButtonGroup"] button { background: rgba(255, 255, 255, 0.8); border-color: rgba(10, 15, 28, 0.35); color: #0A0F1C; }
+.stApp [data-testid="stButtonGroup"] button[kind$="Active"], .stApp [data-testid="stButtonGroup"] button[aria-checked="true"] {
+  background: #0A0F1C; border-color: #0A0F1C;
+}
+.stApp [data-testid="stButtonGroup"] button[kind$="Active"] *, .stApp [data-testid="stButtonGroup"] button[aria-checked="true"] * { color: #FFFFFF; }
+
+/* the small fullscreen button that appears over an image on hover: white, with a dark icon */
+.stApp [data-testid="stElementToolbar"] [data-testid="stElementToolbarButtonContainer"] {
+  background: #FFFFFF; border: 1px solid rgba(10, 15, 28, 0.3); border-radius: 8px;
+}
+.stApp [data-testid="stElementToolbar"] button { background: transparent !important; color: #0A0F1C !important; }
+.stApp [data-testid="stElementToolbar"] button:hover { background: rgba(10, 15, 28, 0.08) !important; }
+.stApp [data-testid="stElementToolbar"] svg { fill: #0A0F1C; color: #0A0F1C; }
+
+/* ---------- Samples ---------- */
+.st-key-samples img { border-color: rgba(10, 15, 28, 0.3); }
+
+/* ---------- The "Initiate StarClean" button ---------- */
+.st-key-initiate .stButton > button {
+  background: #FFFFFF; color: #0A0F1C; border-color: #0A0F1C; font-weight: 400;
+  box-shadow: 0 0 10px rgba(10, 15, 28, 0.25);
+  animation-name: pulse-light;
+}
+.st-key-initiate .stButton > button p { color: #0A0F1C; }
+.st-key-initiate .stButton > button:hover:not(:disabled) {
+  background: #0A0F1C; color: #FFFFFF; border-color: #0A0F1C; box-shadow: 0 4px 18px rgba(10, 15, 28, 0.35);
+}
+.st-key-initiate .stButton > button:hover:not(:disabled) p { color: #FFFFFF; }
+.st-key-initiate .stButton > button:active:not(:disabled) { background: #0A0F1C; }
+.st-key-initiate .stButton > button:active:not(:disabled) p { color: #FFFFFF; }
+.st-key-initiate .stButton > button:focus:not(:hover):not(:active) { color: #0A0F1C; border-color: #0A0F1C; }
+.sc-busy .st-key-initiate .stButton > button { background: #0A0F1C; color: #FFFFFF !important; border-color: #0A0F1C !important;
+                                               box-shadow: 0 4px 18px rgba(10, 15, 28, 0.35); }
+.sc-busy .st-key-initiate .stButton > button p { color: #FFFFFF !important; }
+@keyframes pulse-light {
+  0%, 100% { box-shadow: 0 0 8px rgba(10, 15, 28, 0.2); }
+  50%      { box-shadow: 0 0 20px rgba(10, 15, 28, 0.4); }
+}
+
+/* ---------- Headline numbers ---------- */
+.stat-row { border-top-color: rgba(10, 15, 28, 0.18); border-bottom-color: rgba(10, 15, 28, 0.18); }
+.stat + .stat { border-left-color: rgba(10, 15, 28, 0.14); }
+.stApp .stat-value { color: #0A0F1C; font-weight: 400; }
+.stApp .stat-label { color: #1F2738; font-weight: 400; }
+.stat-help summary { color: #1F2738; border-color: rgba(31, 39, 56, 0.5); }
+.stat-help summary:hover, .stat-help[open] summary { color: #0A0F1C; border-color: #1D4ED8; background: rgba(29, 78, 216, 0.1); }
+.stat-help summary:focus-visible { outline-color: #1D4ED8; }
+.stApp .stat-tip { background: #FFFFFF; color: #1F2738; border-color: rgba(10, 15, 28, 0.18); box-shadow: 0 8px 24px rgba(10, 15, 28, 0.15); font-weight: 400; }
+
+/* ---------- Result images, expander, info box, table ---------- */
+.st-key-triptych img { border-color: rgba(10, 15, 28, 0.3); }
+.stApp [data-testid="stImageCaption"] { color: #141B2B; font-weight: 400; }
+.stApp [data-testid="stExpander"] details { background: rgba(255, 255, 255, 0.6); border-color: rgba(10, 15, 28, 0.2); }
+.stApp [data-testid="stExpander"] summary { background: transparent; }
+.stApp [data-testid="stExpander"] summary, .stApp [data-testid="stExpander"] summary * { color: #0A0F1C; }
+.stApp [data-testid="stAlertContainer"] { background: rgba(31, 95, 168, 0.1); }
+.stApp [data-testid="stAlertContainer"] * { color: #0A0F1C; }
+/* a chart or image opened full screen: pale background instead of Streamlit's dark one */
+.stApp [data-testid="stFullScreenFrame"]:has(> [height]) { background: #F4F6FA; }
+/* the table is drawn by Streamlit in dark colours; flip it to light */
+.stApp [data-testid="stDataFrame"] { filter: invert(1) hue-rotate(180deg); }
+
+/* ---------- "Starfall" brand shine: dark ink with a deep-blue sweep ---------- */
+.stApp .brand.sc-shimmer {
+  background-image: linear-gradient(110deg, #0A0F1C 0%, #0A0F1C 38%, #3F7FD0 50%, #0A0F1C 62%, #0A0F1C 100%);
+  animation-name: sc-brand-shine, sc-brand-glow-light;
+}
+.stApp .brand.sc-shimmer span {
+  background-image: linear-gradient(110deg, #0A0F1C 0%, #0A0F1C 38%, #3F7FD0 50%, #0A0F1C 62%, #0A0F1C 100%);
+}
+@keyframes sc-brand-glow-light {
+  0%, 100% { filter: none; }
+  50%      { filter: drop-shadow(0 0 6px rgba(31, 95, 168, 0.35)); }
+}

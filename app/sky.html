@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<!--
+  The animated starfield behind every page (twinkling stars and the cursor "telescope" lens).
+  app.py embeds this as an invisible frame on every page. It does two things:
+    1. tells the page which theme is on (dark or light), every time the theme changes;
+    2. the first time only, adds the starfield script to the page itself, so the stars keep
+       running smoothly while Streamlit redraws the page and you switch tabs.
+  The Home banner (intro.html) draws its own stars and lens on top of this.
+-->
+</head>
+<body class="__THEME__">
+<script>
+(() => {
+  let win, doc;
+  try { win = window.parent; doc = win.document; } catch (err) { return; }   // not allowed here: no starfield
+  doc.documentElement.dataset.scTheme = document.body.classList.contains('light') ? 'light' : 'dark';
+  doc.documentElement.dataset.scModel = '__MODEL__';   // "void" or "baseline", filled in by app.py (see style.css)
+  const VERSION = 7;                                  // bump when sky() changes, so an open page picks it up
+  if (win.__streakcleanSky === VERSION) return;        // already running in this page
+  const old = doc.getElementById('sc-sky');             // an older starfield's canvas: take it away
+  if (old) old.remove();
+  win.__streakcleanSky = VERSION;
+  const script = doc.createElement('script');
+  script.textContent = '(' + sky.toString() + ')();';
+  doc.head.appendChild(script);
+
+  // ---- Everything below runs in the page itself --------------------------------------
+  function sky() {
+    // ---- Settings you can change ----
+    const STARS_PER_100K_PX = 14;       // how many stars (per 100,000 square pixels of window)
+    const LENS_RADIUS = 105;            // size of the cursor lens (pixels)
+    const LENS_PULL = 0.16;             // how far stars inside the lens drift toward the cursor
+    const SATELLITES = 5;               // line-art satellites drifting across the sky (3 on very narrow windows)
+    const SAT_NEAR = 170;               // how close the cursor must come for a satellite to light up (pixels)
+    const SAVE_KEY = 'streakclean_satellites';   // where placed satellites are remembered (this browser only)
+    // ---------------------------------
+
+    const myId = window.__streakcleanSkyId = (window.__streakcleanSkyId || 0) + 1;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const canvas = document.createElement('canvas');
+    canvas.id = 'sc-sky';
+    canvas.setAttribute('aria-hidden', 'true');
+    const ctx = canvas.getContext('2d');
+    let W = 0, H = 0, dpr = 1, stars = [], theme = '', light = false, spriteA = null, spriteB = null, ink = '';
+    let sats = [], satInk = '', lastT = 0;
+    const mouse = { x: 0, y: 0, active: false };
+    const lens = { x: 0, y: 0, a: 0 };
+
+    // ---- Satellites: thin outlines that drift slowly and light up when the cursor comes near ----
+    // Each shape is drawn around (0, 0), roughly 100 units wide. Returns the beacon position.
+    const SHAPES = [
+      function classic(c) {                     // box body, two gridded solar wings, a dish on top
+        c.strokeRect(-9, -11, 18, 22);
+        line(c, -9, -4, 9, -4); line(c, -9, 4, 9, 4);
+        line(c, -9, 0, -15, 0); line(c, 9, 0, 15, 0);
+        for (const x0 of [-51, 15]) {
+          c.strokeRect(x0, -9, 36, 18);
+          line(c, x0 + 12, -9, x0 + 12, 9); line(c, x0 + 24, -9, x0 + 24, 9); line(c, x0, 0, x0 + 36, 0);
+        }
+        line(c, 0, -11, 0, -15);
+        c.beginPath(); c.arc(0, -22, 7, 0.15 * Math.PI, 0.85 * Math.PI); c.stroke();
+        line(c, 0, -15, 0, -24);
+        line(c, 0, 11, 0, 17);
+        return [0, -24];
+      },
+      function telescope(c) {                   // a tube with an aperture ring and wings above and below
+        c.strokeRect(-16, -7, 32, 14);
+        c.beginPath(); c.ellipse(-16, 0, 3, 7, 0, 0, Math.PI * 2); c.stroke();
+        line(c, 6, -7, 6, 7);
+        line(c, 0, -7, 0, -13); line(c, 0, 7, 0, 13);
+        for (const y0 of [-41, 13]) {
+          c.strokeRect(-8, y0, 16, 28);
+          line(c, -8, y0 + 9.3, 8, y0 + 9.3); line(c, -8, y0 + 18.6, 8, y0 + 18.6); line(c, 0, y0, 0, y0 + 28);
+        }
+        line(c, 16, 0, 24, 0);
+        return [24, 0];
+      },
+      function cubesat(c) {                     // a small cube with fold-out panels and whip antennas
+        c.strokeRect(-8, -8, 16, 16);
+        c.strokeRect(-5, -5, 10, 10);
+        line(c, -8, 0, -11, 0); line(c, 8, 0, 11, 0);
+        for (const x0 of [-27, 11]) { c.strokeRect(x0, -8, 16, 16); line(c, x0 + 8, -8, x0 + 8, 8); }
+        line(c, 8, -8, 15, -19); line(c, -8, 8, -15, 19);
+        return [15, -19];
+      },
+      function relay(c) {                       // a big dish antenna on a small body, long thin panels
+        c.strokeRect(-8, -8, 16, 16);
+        line(c, -8, 0, 8, 0);
+        line(c, 0, -8, 0, -12);
+        c.beginPath(); c.arc(0, -25, 14, 0.12 * Math.PI, 0.88 * Math.PI); c.stroke();   // the dish
+        line(c, -13, -20, 0, -36); line(c, 13, -20, 0, -36);                             // feed arms
+        line(c, -8, 0, -13, 0); line(c, 8, 0, 13, 0);
+        for (const x0 of [-47, 13]) {
+          c.strokeRect(x0, -4, 34, 8);
+          for (const k of [8.5, 17, 25.5]) line(c, x0 + k, -4, x0 + k, 4);
+        }
+        return [0, -36];
+      },
+      function station(c) {                     // a truss with four panels and two modules
+        line(c, -50, -2, 50, -2); line(c, -50, 2, 50, 2);
+        for (let x = -50; x < 50; x += 10) line(c, x, -2, x + 10, 2);                  // truss zigzag
+        for (const x of [-40, 40]) {
+          c.strokeRect(x - 6, -26, 12, 22); line(c, x - 6, -15, x + 6, -15);
+          c.strokeRect(x - 6, 4, 12, 22); line(c, x - 6, 15, x + 6, 15);
+        }
+        c.strokeRect(-11, -7, 22, 14);
+        c.strokeRect(-4, -16, 8, 9);
+        line(c, 0, -16, 0, -20);
+        return [0, -20];
+      },
+    ];
+    function line(c, x1, y1, x2, y2) { c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); }
+
+    function satCount() { return W < 600 ? Math.min(3, SATELLITES) : SATELLITES; }
+
+    function makeSats() {
+      const n = satCount();
+      sats = [];
+      for (let i = 0; i < n; i++) {
+        const dir = (Math.random() < 0.5 ? 0 : Math.PI) + (Math.random() - 0.5) * 0.7;   // mostly sideways
+        const speed = 5 + Math.random() * 8;                                              // pixels per second
+        sats.push({
+          // spread them out: one per horizontal band, random height
+          x: (i + 0.2 + Math.random() * 0.6) / n * W, y: 60 + Math.random() * Math.max(1, H - 120),
+          vx: Math.cos(dir) * speed, vy: Math.sin(dir) * speed,
+          angle: Math.random() * Math.PI * 2, spin: (Math.random() - 0.5) * 0.08,
+          scale: 0.85 + Math.random() * 0.5, shape: i % SHAPES.length,
+          h: 0, blink: Math.random() * 6.28,
+          parked: false, dragging: false, tx: 0, ty: 0, fx: 0, fy: 0, tilt: 0, lift: 0, ping: 0,
+        });
+      }
+      // put back the satellites you placed last time
+      let saved = [];
+      try { saved = JSON.parse(localStorage.getItem(SAVE_KEY) || '[]'); } catch (err) { saved = []; }
+      sats.forEach((st, i) => {
+        const v = saved[i];
+        if (v && v.parked) {
+          Object.assign(st, { parked: true, fx: v.fx, fy: v.fy, angle: v.angle });
+          st.tx = st.x = v.fx * W; st.ty = st.y = v.fy * H;
+        }
+      });
+    }
+
+    // ---- Model effects: played once when you switch to certain models (app.py asks for them) ----
+    //   "first-light"  (Specula III-R): the sky goes out of focus, snaps sharp, and an aurora ripples
+    //                  along the top of the page
+    //   "starfall"     (Specula III):   a shower of shooting stars, then a shine sweeps the title, then
+    //                  the satellites light their beacons and link up into a constellation
+    const fx = { name: null, start: 0, meteors: [], seen: new Set(), titleDone: false, satGlow: 0 };
+    window.__scFx = (name, id) => {
+      if (fx.seen.has(id)) return;                        // each switch plays once
+      fx.seen.add(id);
+      fx.name = name; fx.start = performance.now(); fx.titleDone = false;
+      if (name === 'starfall') fx.meteors = makeMeteors();
+    };
+    const smooth = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+
+    // the Home banner's title (intro.html), if it is on this page
+    function titleFrame() {
+      for (const f of document.querySelectorAll('iframe')) {
+        try { if (f.contentWindow && f.contentWindow.__scCelebrate) return f; } catch (err) { /* not ours */ }
+      }
+      return null;
+    }
+
+    // Lens focus: blur everything starry (stars, satellites, the title), then snap sharp
+    function applyFocus(ft, still) {
+      let blur = 0, flash = 0;
+      if (!still && ft < 1.6) {
+        blur = 3.4 * smooth(0, 0.6, ft) * (1 - smooth(0.9, 1.08, ft));    // drift out of focus, hold, then snap
+        flash = smooth(0.92, 1.05, ft) * (1 - smooth(1.08, 1.55, ft));    // a crisp "click" of focus
+      }
+      const f = blur > 0.01 || flash > 0.01
+        ? 'blur(' + blur.toFixed(2) + 'px) ' + (light ? 'contrast(' + (1 + 0.35 * flash).toFixed(3) + ')'
+                                                       : 'brightness(' + (1 + 0.5 * flash).toFixed(3) + ')')
+        : '';
+      canvas.style.filter = f;
+      document.documentElement.style.setProperty('--sc-focus', blur.toFixed(2) + 'px');
+      const tf = titleFrame();
+      if (tf) tf.style.filter = f;
+    }
+
+    // Aurora: soft curtains of light along the top of the page. Each curtain is a row of thin
+    // vertical rays; every ray fades in at its top and out at its bottom, and rays brighten and
+    // dim along the curtain, so it looks like folds of light rather than a solid ribbon.
+    const AURORA = [
+      { y: 0.05, amp: 14, wl: 420, sp: 0.30, ph: 0.0, len: 150, dark: [90, 255, 190], lite: [0, 150, 125] },
+      { y: 0.11, amp: 18, wl: 560, sp: -0.22, ph: 2.1, len: 175, dark: [110, 180, 255], lite: [35, 95, 205] },
+      { y: 0.02, amp: 10, wl: 330, sp: 0.40, ph: 4.0, len: 110, dark: [185, 140, 255], lite: [115, 65, 195] },
+    ];
+    function drawAurora(k, t) {
+      ctx.save();
+      ctx.globalCompositeOperation = light ? 'source-over' : 'lighter';
+      ctx.lineCap = 'butt';
+      const step = 3;
+      ctx.lineWidth = step;
+      ctx.globalAlpha = 1;                                 // (the stars leave it low)
+      const peak = light ? 0.22 : 0.32;
+      for (const b of AURORA) {
+        const rgb = (light ? b.lite : b.dark).join(',');
+        for (let x = step / 2; x <= W; x += step) {
+          const y = H * b.y + b.amp * Math.sin(x / b.wl + t * b.sp + b.ph)
+                  + 0.5 * b.amp * Math.sin(x / (b.wl * 0.43) - t * b.sp * 1.6 + b.ph);
+          // folds: slow, overlapping waves of brightness along the curtain
+          const fold = 0.5 + 0.5 * Math.sin(x / 90 + t * 0.9 + b.ph) * Math.sin(x / 37 - t * 0.5 + 2 * b.ph);
+          const edge = smooth(0, 0.18, x / W) * smooth(0, 0.18, 1 - x / W);
+          const a = k * edge * (0.25 + 0.75 * fold);
+          if (a < 0.01) continue;
+          const len = b.len * (0.65 + 0.35 * Math.sin(x / 70 + t * 0.6 + b.ph));
+          const g = ctx.createLinearGradient(0, y - 10, 0, y + len);
+          g.addColorStop(0, 'rgba(' + rgb + ',0)');
+          g.addColorStop(0.18, 'rgba(' + rgb + ',' + (peak * a).toFixed(3) + ')');
+          g.addColorStop(0.55, 'rgba(' + rgb + ',' + (peak * a * 0.45).toFixed(3) + ')');
+          g.addColorStop(1, 'rgba(' + rgb + ',0)');
+          ctx.strokeStyle = g;
+          ctx.beginPath(); ctx.moveTo(x, y - 10); ctx.lineTo(x, y + len); ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    // Shooting stars: a small shower, all from the same direction (like a real meteor shower)
+    function makeMeteors() {
+      const side = Math.random() < 0.5 ? 1 : -1;            // falling to the right or to the left
+      const out = [];
+      const delays = [0, 0.3, 0.6, 0.95, 1.3, 1.7];
+      for (let i = 0; i < delays.length; i++) {
+        const ang = Math.PI / 2 + side * (-0.9 + Math.random() * 0.25);   // steep, slanting down
+        const dist = Math.hypot(W, H) * (0.3 + Math.random() * 0.15);
+        out.push({
+          x: W * (side > 0 ? 0.08 + 0.55 * Math.random() : 0.37 + 0.55 * Math.random()),
+          y: H * (-0.05 + 0.3 * Math.random()),
+          dx: Math.cos(ang) * dist, dy: Math.sin(ang) * dist,
+          delay: delays[i] + Math.random() * 0.1,
+          dur: 0.9 + Math.random() * 0.35, tail: 170 + Math.random() * 110, w: 1.8 + Math.random() * 0.9,
+        });
+      }
+      return out;
+    }
+    function drawMeteors(ft) {
+      ctx.save();
+      ctx.globalCompositeOperation = light ? 'source-over' : 'lighter';
+      ctx.lineCap = 'round';
+      const rgb = light ? '10,15,28' : '235,242,255';
+      for (const m of fx.meteors) {
+        const e = (ft - m.delay) / m.dur;
+        if (e <= 0 || e >= 1) continue;
+        const p = 1 - Math.pow(1 - e, 2);                  // fast, then slowing a little
+        const hx = m.x + m.dx * p, hy = m.y + m.dy * p;
+        const n = Math.hypot(m.dx, m.dy), ux = m.dx / n, uy = m.dy / n;
+        const tail = m.tail * Math.min(1, e * 4);           // the tail grows as it gets going
+        const fade = 1 - smooth(0.7, 1, e);
+        const g = ctx.createLinearGradient(hx, hy, hx - ux * tail, hy - uy * tail);
+        g.addColorStop(0, 'rgba(' + rgb + ',' + (light ? 0.75 : 0.95) * fade + ')');
+        g.addColorStop(0.25, 'rgba(' + (light ? '22,52,98' : '160,205,255') + ',' + 0.45 * fade + ')');
+        g.addColorStop(1, 'rgba(' + rgb + ',0)');
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = g;
+        ctx.lineWidth = m.w;
+        ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(hx - ux * tail, hy - uy * tail); ctx.stroke();
+        ctx.globalAlpha = fade;                              // the glowing head
+        const sz = (light ? 9 : 16) * m.w / 1.8;
+        ctx.drawImage(light ? spriteB : spriteA, hx - sz / 2, hy - sz / 2, sz, sz);
+      }
+      ctx.restore();
+    }
+
+    // The title shine: the Home banner's constellation title, or the small brand in the nav bar
+    function shineTitle() {
+      const tf = titleFrame();
+      if (tf) { try { tf.contentWindow.__scCelebrate(); return; } catch (err) { /* fall through */ } }
+      const brand = document.querySelector('.brand');
+      if (!brand) return;
+      brand.classList.remove('sc-shimmer');
+      void brand.offsetWidth;                               // restart the animation
+      brand.classList.add('sc-shimmer');
+      setTimeout(() => brand.classList.remove('sc-shimmer'), 2200);
+    }
+
+    // The satellites link up: thin glowing lines are drawn from one satellite to the next
+    // (left to right), hold for a moment, then fade. k = how far along the drawing is (0..1),
+    // a = overall strength (fades it in and out).
+    function drawLinks(k, a) {
+      if (sats.length < 2 || a < 0.01) return;
+      const pts = sats.slice().sort((p, q) => p.x - q.x);
+      const segs = pts.length - 1;
+      const rgb = light ? '22,52,98' : '170,210,255';
+      ctx.save();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.lineCap = 'round';
+      ctx.shadowColor = 'rgba(' + rgb + ',' + (light ? 0.35 : 0.8) + ')';
+      ctx.shadowBlur = light ? 4 : 8;
+      ctx.strokeStyle = 'rgba(' + rgb + ',' + ((light ? 0.5 : 0.6) * a).toFixed(3) + ')';
+      ctx.lineWidth = 1.1;
+      ctx.setLineDash([2, 5]);                              // a dotted, constellation-chart look
+      ctx.lineDashOffset = -k * 40;
+      let tip = null;
+      for (let i = 0; i < segs; i++) {
+        const part = Math.min(1, Math.max(0, k * segs - i));   // how much of this segment is drawn
+        if (part <= 0) break;
+        const p = pts[i], q = pts[i + 1];
+        const ex = p.x + (q.x - p.x) * part, ey = p.y + (q.y - p.y) * part;
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(ex, ey); ctx.stroke();
+        if (part < 1) tip = [ex, ey];
+      }
+      ctx.setLineDash([]);
+      // a bright spark at the end of the line being drawn
+      if (tip) {
+        ctx.shadowBlur = 0;
+        ctx.globalAlpha = a;
+        const sz = light ? 10 : 16;
+        ctx.drawImage(light ? spriteB : spriteA, tip[0] - sz / 2, tip[1] - sz / 2, sz, sz);
+      }
+      ctx.restore();
+    }
+
+    function drawFx(now, still) {
+      if (!fx.name) return;
+      const ft = (now - fx.start) / 1000;
+      if (fx.name === 'first-light') {                    // about 6.5 seconds
+        applyFocus(ft, still);
+        const k = smooth(0.95, 2.0, ft) * (1 - smooth(4.8, 6.4, ft));
+        if (k > 0.001) drawAurora(k, still ? 0 : ft);
+        if (ft > 6.5) { fx.name = null; applyFocus(99, still); }
+      } else if (fx.name === 'starfall') {                // about 6 seconds
+        if (!still) drawMeteors(ft);
+        if (!fx.titleDone && ft > (still ? 0 : 2.1)) { fx.titleDone = true; shineTitle(); }
+        // the satellites answer: beacons on, then the constellation lines draw, hold and fade
+        fx.satGlow = smooth(2.9, 3.4, ft) * (1 - smooth(5.2, 6.0, ft));
+        drawLinks(still ? 1 : smooth(3.1, 4.4, ft), smooth(3.0, 3.3, ft) * (1 - smooth(5.0, 5.9, ft)));
+        if (ft > 6.1) { fx.name = null; fx.satGlow = 0; }
+      } else {
+        fx.name = null;
+      }
+    }
+
+    function saveSats() {
+      try {
+        localStorage.setItem(SAVE_KEY, JSON.stringify(sats.map((st) =>
+          st.parked ? { parked: true, fx: st.fx, fy: st.fy, angle: st.angle } : null)));
+      } catch (err) { /* storage not available: placements last until the page is reloaded */ }
+    }
+
+    // ---- Grab, move and place a satellite with the cursor ----
+    // Each shape's half-width and half-height (in its own units), for "is the cursor on it?"
+    const EXTENT = [[52, 28], [26, 42], [28, 21], [48, 37], [51, 27]];
+    // Never start a drag on something that does its own thing when pressed
+    const BUSY = 'a, button, input, textarea, select, label, summary, iframe, img, video, [contenteditable], ' +
+                 '[role="button"], [role="slider"], [role="tab"], [role="option"], [role="listbox"], [role="checkbox"], ' +
+                 '[data-testid="stSidebar"], [data-testid="stFileUploaderDropzone"], [data-testid="stImage"], ' +
+                 '[data-testid="stVegaLiteChart"], [data-testid="stDataFrame"], [data-testid="stExpander"] summary';
+    let held = null, heldId = null, grabDX = 0, grabDY = 0, downX = 0, downY = 0, moved = false;
+
+    function satAt(x, y) {
+      for (let i = sats.length - 1; i >= 0; i--) {
+        const st = sats[i], k = st.scale * (1 + 0.08 * st.h + 0.12 * st.lift);
+        const dx = x - st.x, dy = y - st.y, a = st.angle + st.tilt;
+        const lx = (dx * Math.cos(a) + dy * Math.sin(a)) / k, ly = (-dx * Math.sin(a) + dy * Math.cos(a)) / k;
+        const [ex, ey] = EXTENT[st.shape];
+        if (Math.abs(lx) <= ex + 6 && Math.abs(ly) <= ey + 6) return st;
+      }
+      return null;
+    }
+    function grabbable(e) {
+      return !(e.target && e.target.closest && e.target.closest(BUSY));
+    }
+
+    const cursorCss = document.createElement('style');
+    cursorCss.textContent =
+      'html.sc-sat-hover, html.sc-sat-hover * { cursor: grab !important; }' +
+      'html.sc-sat-drag, html.sc-sat-drag * { cursor: grabbing !important; user-select: none !important; }';
+    document.head.appendChild(cursorCss);
+    const root = document.documentElement;
+
+    document.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || !e.isPrimary || !grabbable(e)) return;
+      const st = satAt(e.clientX, e.clientY);
+      if (!st) return;
+      e.preventDefault();                                 // no text selection while dragging
+      held = st; heldId = e.pointerId;
+      st.dragging = true;
+      grabDX = st.x - e.clientX; grabDY = st.y - e.clientY;
+      downX = e.clientX; downY = e.clientY; moved = false;
+      st.tx = st.x; st.ty = st.y;
+      // keep receiving the moves even over embedded frames (the banner, the image preview)
+      try { root.setPointerCapture(e.pointerId); } catch (err) { /* fine without */ }
+      root.classList.remove('sc-sat-hover');
+      root.classList.add('sc-sat-drag');
+    }, true);
+
+    document.addEventListener('pointermove', (e) => {
+      mouse.x = e.clientX; mouse.y = e.clientY; mouse.active = true;
+      if (held && e.pointerId === heldId) {
+        if (Math.hypot(e.clientX - downX, e.clientY - downY) > 4) moved = true;
+        held.tx = Math.min(W, Math.max(0, e.clientX + grabDX));
+        held.ty = Math.min(H, Math.max(0, e.clientY + grabDY));
+        return;
+      }
+      root.classList.toggle('sc-sat-hover', grabbable(e) && !!satAt(e.clientX, e.clientY));
+    }, { passive: true });
+
+    function drop(e) {
+      if (!held || e.pointerId !== heldId) return;
+      const st = held;
+      held = null; heldId = null;
+      st.dragging = false;
+      try { root.releasePointerCapture(e.pointerId); } catch (err) { /* already released */ }
+      root.classList.remove('sc-sat-drag');
+      if (!moved && !st.parked) return;                    // just a click: let it keep drifting
+      st.parked = true;                                    // it stays where you put it
+      st.fx = st.tx / W; st.fy = st.ty / H;
+      st.ping = 1;
+      saveSats();
+    }
+    document.addEventListener('pointerup', drop, true);
+    document.addEventListener('pointercancel', drop, true);
+
+    // double-click a placed satellite to let it drift away again
+    document.addEventListener('dblclick', (e) => {
+      if (!grabbable(e)) return;
+      const st = satAt(e.clientX, e.clientY);
+      if (!st || !st.parked) return;
+      e.preventDefault();
+      if (window.getSelection) window.getSelection().removeAllRanges();
+      st.parked = false;
+      st.ping = 1;
+      saveSats();
+    }, true);
+
+    function drawSats(dt, t, still) {
+      ctx.globalCompositeOperation = 'source-over';
+      const baseAlpha = light ? 0.22 : 0.2;
+      for (const s of sats) {
+        // how close is the cursor? 1 right on it, 0 at SAT_NEAR away
+        let target = s.dragging ? 1 : 0;
+        if (mouse.active && !s.dragging) {
+          const d = Math.hypot(mouse.x - s.x, mouse.y - s.y);
+          const k = Math.max(0, 1 - d / (SAT_NEAR * s.scale));
+          target = k * k * (3 - 2 * k);
+        }
+        target = Math.max(target, 0.85 * fx.satGlow);       // lit up during the "starfall" constellation
+        s.h += (target - s.h) * (still ? 1 : 1 - Math.pow(0.0015, dt));   // smooth, frame-rate independent
+        const ease = (rate) => (still ? 1 : 1 - Math.pow(rate, dt));        // frame-rate independent easing
+        s.lift += ((s.dragging ? 1 : 0) - s.lift) * ease(0.0005);
+        s.ping = Math.max(0, s.ping - dt * 1.6);
+        if (s.dragging || s.parked) {
+          // follow the cursor (or settle where it was put) with a little weight,
+          // leaning into the movement while it is carried
+          const px = s.x;
+          s.x += (s.tx - s.x) * ease(1e-9);
+          s.y += (s.ty - s.y) * ease(1e-9);
+          const lean = s.dragging && dt > 0 ? Math.max(-0.35, Math.min(0.35, (s.x - px) / dt * 0.0006)) : 0;
+          s.tilt += (lean - s.tilt) * ease(0.002);
+        } else if (!still) {
+          s.tilt += (0 - s.tilt) * ease(0.002);
+          const slow = 1 - 0.75 * s.h;                                     // it pauses a little to be admired
+          s.x += s.vx * dt * slow; s.y += s.vy * dt * slow; s.angle += s.spin * dt * slow;
+          const m = 70 * s.scale;                                          // wrap around the window edges
+          if (s.x < -m) s.x = W + m; else if (s.x > W + m) s.x = -m;
+          if (s.y < -m) s.y = H + m; else if (s.y > H + m) s.y = -m;
+        }
+        const h = s.h, grow = 1 + 0.08 * h + 0.12 * s.lift;
+        // a placed satellite bobs very gently, so it still looks alive
+        const bob = s.parked && !s.dragging && !still ? Math.sin(t * 0.9 + s.blink) * 1.5 : 0;
+        if (s.ping > 0) {                                  // a soft ring where it was put down or let go
+          const k = 1 - s.ping;
+          ctx.save();
+          ctx.globalAlpha = 0.45 * s.ping * s.ping;
+          ctx.strokeStyle = 'rgba(' + satInk + ',1)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.arc(s.x, s.y + bob, (34 + 46 * k) * s.scale, 0, Math.PI * 2); ctx.stroke();
+          ctx.restore();
+        }
+        ctx.save();
+        ctx.translate(s.x, s.y + bob);
+        ctx.rotate(s.angle + s.tilt);
+        ctx.scale(s.scale * grow, s.scale * grow);
+        ctx.lineWidth = (1 + 0.5 * h) / (s.scale * grow);
+        ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+        ctx.globalAlpha = baseAlpha + (0.95 - baseAlpha) * h;
+        ctx.strokeStyle = 'rgba(' + satInk + ',1)';
+        if (h > 0.03) { ctx.shadowColor = 'rgba(' + satInk + ',' + (light ? 0.45 : 0.9) * h + ')'; ctx.shadowBlur = 18 * h + 10 * s.lift; }
+        const beacon = SHAPES[s.shape](ctx);
+        // a small blinking light, only while lit up
+        if (h > 0.03) {
+          const on = still ? 1 : 0.5 + 0.5 * Math.sin(t * 4 + s.blink);
+          ctx.shadowBlur = 10 * h;
+          ctx.globalAlpha = h * (0.35 + 0.65 * on);
+          ctx.fillStyle = light ? 'rgba(10,15,28,1)' : 'rgba(235,245,255,1)';
+          ctx.beginPath(); ctx.arc(beacon[0], beacon[1], 1.8 / s.scale, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
+    // A soft dot: bright core, gentle halo (dark ink in the light theme)
+    function makeSprite(rgb) {
+      const s = document.createElement('canvas');
+      s.width = s.height = 64;
+      const g = s.getContext('2d');
+      const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      const c = rgb.join(',');
+      const core = light ? c : '255,255,255';
+      gr.addColorStop(0.00, 'rgba(' + core + ',1)');
+      gr.addColorStop(0.10, 'rgba(' + core + ',0.95)');
+      gr.addColorStop(0.22, 'rgba(' + c + ',' + (light ? 0.85 : 0.75) + ')');
+      gr.addColorStop(light ? 0.32 : 0.5, 'rgba(' + c + ',' + (light ? 0.1 : 0.14) + ')');
+      gr.addColorStop(1.00, 'rgba(' + c + ',0)');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 64, 64);
+      return s;
+    }
+    function setTheme(name) {
+      theme = name;
+      light = name === 'light';
+      const A = light ? [10, 15, 28] : [235, 242, 255];     // most stars
+      const B = light ? [22, 52, 98] : [160, 205, 255];     // a few bluish ones
+      spriteA = makeSprite(A);
+      spriteB = makeSprite(B);
+      ink = B.join(',');
+      satInk = light ? '22,52,98' : '170,210,255';
+    }
+
+    function build() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth;
+      H = window.innerHeight;
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const n = Math.round(W * H / 100000 * STARS_PER_100K_PX);
+      stars = [];
+      for (let i = 0; i < n; i++) {
+        stars.push({
+          x: Math.random() * W, y: Math.random() * H,
+          r: 0.3 + Math.random() * 1.0,
+          blue: Math.random() < 0.3,
+          phase: Math.random() * 6.28, speed: 0.4 + Math.random() * 1.4,
+          lx: 0, ly: 0
+        });
+      }
+      if (sats.length !== satCount()) makeSats();
+      for (const s of sats) {
+        if (s.parked && !s.dragging) { s.tx = s.x = s.fx * W; s.ty = s.y = s.fy * H; }
+        else { s.x = Math.min(s.x, W + 60); s.y = Math.min(s.y, H + 60); }
+      }
+    }
+
+    // How much a point is "inside" the lens: 1 at the centre, easing to 0 at the rim
+    function inLens(x, y) {
+      if (lens.a < 0.01) return 0;
+      const d = Math.hypot(x - lens.x, y - lens.y) / LENS_RADIUS;
+      if (d >= 1) return 0;
+      const k = 1 - d;
+      return k * k * (3 - 2 * k) * lens.a;
+    }
+
+    // The canvas sits inside the app, behind the page content (see #sc-sky in style.css)
+    function attach() {
+      const app = document.querySelector('.stApp');
+      if (app && canvas.parentNode !== app) app.insertBefore(canvas, app.firstChild);
+    }
+
+    // The "?" definitions on the Metrics page (app.py stat_row): a click anywhere outside the
+    // open one, or the Escape key, closes it
+    const closeHelp = (except) => {
+      for (const d of document.querySelectorAll('details.stat-help[open]')) if (d !== except) d.open = false;
+    };
+    document.addEventListener('click', (e) => {
+      closeHelp(e.target && e.target.closest ? e.target.closest('details.stat-help') : null);
+    }, true);
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      const open = document.querySelector('details.stat-help[open]');
+      if (!open) return;
+      closeHelp(null);
+      const s = open.querySelector('summary');
+      if (s && open.contains(document.activeElement)) s.focus();   // keep keyboard focus on its "?"
+    });
+
+    document.addEventListener('mousemove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.active = true; },
+                              { passive: true });
+    // Leaving the window, or moving onto an embedded frame (like the Home banner, which has its own lens)
+    document.addEventListener('mouseout', (e) => {
+      if (held) return;                                    // carrying a satellite: keep tracking
+      if (!e.relatedTarget || e.relatedTarget.tagName === 'IFRAME') mouse.active = false;
+    });
+
+    function frame(now) {
+      if (window.__streakcleanSkyId !== myId) return;   // replaced by a newer version
+      attach();
+      const wanted = document.documentElement.dataset.scTheme || 'dark';
+      if (wanted !== theme) setTheme(wanted);
+      if (window.innerWidth !== W || window.innerHeight !== H) build();
+      const still = reduceMotion.matches;
+      const t = now / 1000;
+
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.clearRect(0, 0, W, H);
+      ctx.globalCompositeOperation = light ? 'source-over' : 'lighter';
+
+      // the lens glides after the cursor and fades in / out
+      if (mouse.active && (lens.a < 0.02 || still)) { lens.x = mouse.x; lens.y = mouse.y; }
+      else if (mouse.active) { lens.x += (mouse.x - lens.x) * 0.22; lens.y += (mouse.y - lens.y) * 0.22; }
+      lens.a += ((mouse.active ? 1 : 0) - lens.a) * (still ? 1 : 0.07);
+
+      const base = light ? 0.32 : 0.45;
+      for (const st of stars) {
+        const f = inLens(st.x, st.y);
+        const pull = still ? 0 : f * LENS_PULL;
+        st.lx += ((lens.x - st.x) * pull - st.lx) * 0.06;
+        st.ly += ((lens.y - st.y) * pull - st.ly) * 0.06;
+        const twinkle = still ? 0.6 : 0.5 + 0.5 * Math.sin(t * st.speed + st.phase);
+        const size = st.r * 6 * (1 + 0.9 * f);
+        ctx.globalAlpha = Math.min(1, base * (0.35 + 0.65 * twinkle) + 0.6 * f);
+        ctx.drawImage(st.blue ? spriteB : spriteA, st.x + st.lx - size / 2, st.y + st.ly - size / 2, size, size);
+      }
+
+      const dt = Math.min(0.05, Math.max(0, (now - lastT) / 1000));
+      lastT = now;
+      drawSats(dt, t, still);
+      drawFx(now, still);
+
+      // the lens: just a faint glow (no outline)
+      if (lens.a > 0.01) {
+        ctx.globalAlpha = 1;
+        const g = ctx.createRadialGradient(lens.x, lens.y, 0, lens.x, lens.y, LENS_RADIUS);
+        g.addColorStop(0, 'rgba(' + ink + ',' + (0.06 * lens.a) + ')');
+        g.addColorStop(0.75, 'rgba(' + ink + ',' + (0.02 * lens.a) + ')');
+        g.addColorStop(1, 'rgba(' + ink + ',0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(lens.x, lens.y, LENS_RADIUS, 0, Math.PI * 2); ctx.fill();
+      }
+      requestAnimationFrame(frame);          // the browser pauses this by itself while the tab is hidden
+    }
+    requestAnimationFrame(frame);
+  }
+})();
+</script>
+</body>
+</html>

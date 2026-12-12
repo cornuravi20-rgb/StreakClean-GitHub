@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<!--
+  The image preview on the Home page.
+  app.py fills in the __PLACEHOLDERS__ before showing it.
+    mode "idle": just the photo in a glowing frame
+    mode "scan": the processing animation (scan, mask, restore)
+-->
+<style>
+  /*FONT_FACE*/
+  html, body { margin: 0; background: transparent; overflow: hidden;
+               font-family: 'Montserrat', 'Segoe UI', sans-serif; color: #CFE0FF; }
+  #stage { display: flex; justify-content: center; align-items: center; height: 400px; }
+  #frame {
+    position: relative; line-height: 0; border-radius: 10px; overflow: hidden;
+    border: 1px solid rgba(120, 190, 255, 0.55);
+    box-shadow: 0 0 22px rgba(110, 150, 255, 0.35), 0 0 2px rgba(190, 220, 255, 0.8);
+  }
+  #frame img { display: block; max-width: 100%; max-height: 396px; }
+  #frame .layer { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  /* The three steps under the image */
+  #steps { display: flex; justify-content: center; gap: 34px; margin: 18px 0 0; padding: 0;
+           list-style: none; font-weight: 300; font-size: 14px; letter-spacing: 0.04em; }
+  #steps li { opacity: 0; }
+  #steps li::before { content: '✦'; margin-right: 8px; color: #78BEFF; }
+
+  #caption { text-align: center; margin: 18px 0 0; font-weight: 300; font-size: 14px; color: #8FA3CC; }
+  body.idle #steps, body.idle #line, body.idle #frame .layer { display: none; }
+  body.scan #caption { display: none; }
+
+  /* ---- Scan mode: timings are set by --scan, --mask, --heal (seconds) ---- */
+  body.scan { --scan: 1.5s; --mask: 0.8s; --heal: 1.0s; }
+
+  /* 1. a bright line sweeps across and uncovers the detected trail behind it */
+  body.scan #overlay { clip-path: inset(0 100% 0 0); animation: uncover var(--scan) linear forwards; }
+  body.scan #line {
+    position: absolute; top: 0; bottom: 0; left: 0; width: 2px; margin-left: -1px;
+    background: #DCEBFF; box-shadow: 0 0 14px 4px rgba(120, 190, 255, 0.8);
+    animation: sweep var(--scan) linear forwards;
+  }
+  /* 3. the cleaned image fades in over the top */
+  body.scan #cleaned { opacity: 0; animation: heal var(--heal) cubic-bezier(0.4, 0, 0.2, 1) forwards; animation-delay: calc(var(--scan) + var(--mask)); }
+
+  body.scan #steps li { animation: step 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+  /* nothing moves until all three images are decoded (the script below adds .go), so the
+     sweep never starts half-drawn or stutters while a large image is still being unpacked */
+  body.scan:not(.go) #overlay, body.scan:not(.go) #line, body.scan:not(.go) #cleaned,
+  body.scan:not(.go) #steps li { animation-play-state: paused; }
+  body.scan #steps li:nth-child(2) { animation-delay: var(--scan); }
+  body.scan #steps li:nth-child(3) { animation-delay: calc(var(--scan) + var(--mask)); }
+
+  /* Light theme: dark text and a quiet dark frame */
+  body.light { color: #0A0F1C; }
+  body.light #frame { border-color: rgba(10, 15, 28, 0.55); box-shadow: 0 6px 22px rgba(10, 15, 28, 0.22); }
+  body.light #caption { color: #1F2738; font-weight: 400; }
+  body.light #steps { font-weight: 400; }
+  body.light #steps li::before { color: #0A0F1C; }
+
+  @keyframes uncover { to { clip-path: inset(0 0 0 0); } }
+  @keyframes sweep { from { left: 0; opacity: 1; } 95% { opacity: 1; } to { left: 100%; opacity: 0; } }
+  @keyframes heal { to { opacity: 1; } }
+  @keyframes step { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+  /* People who turn off animations see the finished result straight away */
+  @media (prefers-reduced-motion: reduce) {
+    body.scan #overlay, body.scan #line, body.scan #cleaned, body.scan #steps li { animation: none; }
+    body.scan #overlay { clip-path: none; }
+    body.scan #line { display: none; }
+    body.scan #cleaned, body.scan #steps li { opacity: 1; }
+  }
+</style>
+</head>
+<body class="__MODE__ __THEME__">
+  <div id="stage">
+    <div id="frame">
+      <img src="__ORIGINAL__" alt="__ALT__">
+      <img class="layer" id="overlay" src="__OVERLAY__" alt="">
+      <img class="layer" id="cleaned" src="__CLEANED__" alt="">
+      <div id="line"></div>
+    </div>
+  </div>
+  <p id="caption">__CAPTION__</p>
+  <ol id="steps">
+    <li>Detecting trails</li>
+    <li>Building mask</li>
+    <li>Restoring sky</li>
+  </ol>
+<script>
+  // ---- Smooth hand-over from the idle preview to the scan animation ----------------------------
+  // Streamlit swaps this preview for a brand-new frame when the scan starts, and a new frame is
+  // briefly empty while it loads: that was the flicker after clicking "Initiate StarClean".
+  // On the click, a "ghost" copy of the photo is laid exactly over the preview in the main page.
+  // It shows a soft shimmer while the image is being processed, and the scan frame fades it out
+  // once its own images are ready. The helper lives in the main page, so it keeps working while
+  // this frame is replaced.
+  function ghostHelper() {
+    const doc = document, root = doc.documentElement;
+    let ghost = null, onScroll = null, busyWatch = 0, busyLimit = 0;
+    function hide(fade) {                                   // take the ghost away (fading by default)
+      const g = ghost;
+      ghost = null;
+      if (onScroll) doc.removeEventListener('scroll', onScroll, true);
+      onScroll = null;
+      if (!g) return;
+      if (fade === false) { g.remove(); return; }
+      g.classList.add('out');
+      setTimeout(() => g.remove(), 450);
+    }
+    function idle() {                                       // the work is over: the button can be used again
+      root.classList.remove('sc-busy');
+      clearInterval(busyWatch); clearTimeout(busyLimit);
+      hide();
+    }
+    function show(rect, src, light) {
+      hide(false);
+      idle();
+      // the button ignores further clicks until the page moves on to Results (or after a minute,
+      // in case something went wrong), so a double click cannot restart the scan
+      root.classList.add('sc-busy');
+      busyWatch = setInterval(() => { if (!doc.querySelector('.st-key-initiate')) idle(); }, 250);
+      busyLimit = setTimeout(idle, 60000);
+      if (!src) return;
+      const g = doc.createElement('div');
+      g.className = 'sc-ghost' + (light ? ' light' : '');
+      g.style.cssText = 'left:' + rect.left + 'px;top:' + rect.top + 'px;width:' + rect.width +
+                        'px;height:' + rect.height + 'px';
+      const img = doc.createElement('img');
+      img.src = src; img.alt = '';
+      g.appendChild(img);
+      doc.body.appendChild(g);
+      ghost = g;
+      // keep it over the preview if the page is scrolled meanwhile
+      const start = new Map();
+      for (const el of [doc.scrollingElement, ...doc.querySelectorAll('[data-testid="stMain"], [data-testid="stAppViewContainer"]')]) {
+        if (el) start.set(el, [el.scrollLeft, el.scrollTop]);
+      }
+      onScroll = (e) => {
+        const el = e.target === doc ? doc.scrollingElement : e.target;
+        if (!ghost || !el || el.nodeType !== 1) return;
+        if (!start.has(el)) start.set(el, [el.scrollLeft, el.scrollTop]);
+        let dx = 0, dy = 0;
+        start.forEach(([x, y], node) => { dx += node.scrollLeft - x; dy += node.scrollTop - y; });
+        ghost.style.transform = 'translate(' + (-dx) + 'px,' + (-dy) + 'px)';
+      };
+      doc.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    }
+    window.__scGhost = { v: 1, show, hide };
+  }
+
+  (() => {
+    let win;
+    try { win = window.parent; void win.document; } catch (err) { return; }
+    if (!win.__scGhost || win.__scGhost.v !== 1) {
+      const s = win.document.createElement('script');
+      s.textContent = '(' + ghostHelper.toString() + ')();';
+      win.document.head.appendChild(s);
+    }
+    if (!document.body.classList.contains('scan')) return;
+    // Scan mode: wait until the three images are decoded, then start everything together
+    let started = false;
+    const go = () => {
+      if (started) return;
+      started = true;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        document.body.classList.add('go');
+        if (win.__scGhost) win.__scGhost.hide();
+      }));
+    };
+    const imgs = [...document.querySelectorAll('#frame img')];
+    Promise.all(imgs.map((im) => (im.decode ? im.decode() : Promise.resolve()).catch(() => {}))).then(go);
+    setTimeout(go, 1200);                                  // never wait longer than this
+  })();
+
+  // The "Initiate StarClean" comet. When the button under this preview is clicked, a bright spark
+  // races once around its outline. The spark is added to the main page (styled by .sc-comet in
+  // style.css), so it keeps running while Streamlit replaces this preview with the scan animation.
+  (() => {
+    if (!document.body.classList.contains('idle')) return;
+    let win, doc;
+    try { win = window.parent; doc = win.document; } catch (err) { return; }   // not allowed here: no comet
+    const light = document.body.classList.contains('light');
+    const NS = 'http://www.w3.org/2000/svg';
+    if (win.__streakcleanComet) doc.removeEventListener('click', win.__streakcleanComet, true);
+    win.__streakcleanComet = (e) => {
+      const btn = e.target.closest && e.target.closest('.st-key-initiate button');
+      if (!btn || btn.disabled) return;
+      if (doc.documentElement.classList.contains('sc-busy')) {   // already working: a second click
+        e.stopPropagation(); e.preventDefault(); return;          // would restart the scan
+      }
+      // cover the preview with its ghost before Streamlit starts replacing it
+      try {
+        const host = window.frameElement, pic = document.querySelector('#frame');
+        if (win.__scGhost && host && pic && host.isConnected) {
+          const a = host.getBoundingClientRect(), b = pic.getBoundingClientRect();
+          win.__scGhost.show({ left: a.left + host.clientLeft + b.left, top: a.top + host.clientTop + b.top,
+                               width: b.width, height: b.height },
+                             document.querySelector('#frame img').src, light);
+        }
+      } catch (err) { /* no ghost: the old behaviour */ }
+      if (win.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      doc.querySelectorAll('.sc-comet').forEach((old) => old.remove());   // tidy up an earlier lap
+      const r = btn.getBoundingClientRect(), pad = 8;
+      const wrap = doc.createElement('div');
+      wrap.className = 'sc-comet' + (light ? ' light' : '');
+      wrap.style.cssText = 'left:' + (r.left - pad) + 'px;top:' + (r.top - pad) + 'px;' +
+                           'width:' + (r.width + 2 * pad) + 'px;height:' + (r.height + 2 * pad) + 'px';
+      const svg = doc.createElementNS(NS, 'svg');
+      svg.setAttribute('width', r.width + 2 * pad);
+      svg.setAttribute('height', r.height + 2 * pad);
+      // three strokes of different lengths share the same leading edge: a glowing head and a fading tail
+      for (const part of ['tail', 'body', 'head']) {      // lengths and motion are set in style.css
+        const rect = doc.createElementNS(NS, 'rect');
+        rect.setAttribute('x', pad); rect.setAttribute('y', pad);
+        rect.setAttribute('width', r.width); rect.setAttribute('height', r.height);
+        rect.setAttribute('rx', r.height / 2);
+        rect.setAttribute('pathLength', 100);
+        rect.setAttribute('class', part);
+        svg.appendChild(rect);
+      }
+      wrap.appendChild(svg);
+      doc.body.appendChild(wrap);
+    };
+    doc.addEventListener('click', win.__streakcleanComet, true);
+  })();
+</script>
+</body>
+</html>

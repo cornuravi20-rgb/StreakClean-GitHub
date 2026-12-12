@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  /*FONT_FACE*/
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  #wrap { position: relative; width: 100%; height: 100%; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  /* Subtitle: fades in once the title has formed */
+  #tag {
+    position: absolute; left: 0; right: 0; bottom: 11%;
+    display: flex; justify-content: center; align-items: center; gap: 18px;
+    color: #CFE0FF; font-family: 'Montserrat', 'Segoe UI', sans-serif;
+    font-weight: 300; letter-spacing: 0.42em;
+    font-size: clamp(9px, 1.5vw, 16px);
+    opacity: 0; transition: opacity 1.4s ease; text-align: center;
+  }
+  #tag.show { opacity: 1; }
+  #tag i { display: block; height: 1px; width: clamp(24px, 7vw, 110px); background: rgba(207, 224, 255, 0.55); }
+  #tag b { font-weight: 400; color: #ffffff; }
+  /* Light theme: very dark text */
+  body.light #tag { color: #0A0F1C; font-weight: 400; }
+  body.light #tag i { background: rgba(10, 15, 28, 0.6); }
+  body.light #tag b { color: #0A0F1C; }
+</style>
+</head>
+<body class="__THEME__">
+<div id="wrap">
+  <canvas id="c"></canvas>
+  <div id="tag"><i></i><b>&#10022;</b><span>SATELLITE TRAIL DETECTION AND RESTORATION</span><b>&#10022;</b><i></i></div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const tag = document.getElementById('tag');
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // ---- Settings you can change ----------------------------------------
+  const TITLE = 'StreakClean';
+  const LIGHT = document.body.classList.contains('light');   // light theme: dark stars on a pale sky
+  const BLUE_FROM = 6;                // letters from this position on are light blue ("Clean")
+  const WHITE = LIGHT ? [10, 15, 28] : [235, 242, 255];      // in the light theme: near-black ink
+  const BLUE  = LIGHT ? [22, 52, 98] : [120, 190, 255];       // in the light theme: deep navy
+  const STREAK = LIGHT ? '10, 15, 28' : '255, 250, 235';
+  const BLEND = LIGHT ? 'source-over' : 'lighter';            // light stars must not add up to white
+  const MOVE_START = 0.4;             // seconds before stars start moving
+  const LINES_START = 3.6;            // seconds when the glowing strokes appear
+  const TAGLINE_AT = 4.8;             // seconds when the subtitle appears
+  const SHINE_START = 5.2;            // seconds when the first shine sweeps across
+  const SHINE_EVERY = 3.8;            // seconds between shine sweeps
+  const MOUSE_RADIUS = 120;           // how far the cursor disturbs the stars (pixels)
+  const MOUSE_STRENGTH = 4.5;         // how hard the cursor pushes them
+  const STREAK_FIRST = 7.5;           // seconds before the first satellite streak crosses
+  const STREAK_EVERY = 9;             // seconds between streaks
+  const LENS_RADIUS = 92;             // size of the cursor "telescope" lens (pixels)
+  const LENS_PULL = 0.16;             // how far stars inside the lens drift toward the cursor (share of the distance)
+  // ---------------------------------------------------------------------
+
+  // ---- Constellation-style letters --------------------------------------
+  // Each letter is drawn as lines. Height 0 = top of tall letters, 1 = baseline.
+  // N(x, y) marks a "node": a bright star dot. Line ends are always nodes.
+  const N = (x, y) => [x, y, 1];
+  // Arc of an ellipse: centre (cx, cy), radii (rx, ry), from angle a0 to a1 in degrees
+  const A = (cx, cy, rx, ry, a0, a1) => {
+    const n = Math.max(2, Math.ceil(Math.abs(a1 - a0) / 12));
+    const out = [];
+    for (let i = 0; i <= n; i++) {
+      const a = (a0 + (a1 - a0) * i / n) * Math.PI / 180;
+      out.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]);
+    }
+    return out;
+  };
+  const bowl = A(0.28, 0.69, 0.28, 0.31, 0, 360);
+  bowl[0] = N(bowl[0][0], bowl[0][1]);
+
+  const GLYPHS = {
+    S: { w: 0.62, strokes: [[N(0.62, 0), ...A(0.2, 0.25, 0.2, 0.25, 270, 90), N(0.42, 0.5), ...A(0.42, 0.75, 0.2, 0.25, 270, 450), N(0, 1)]] },
+    t: { w: 0.50, strokes: [[N(0.2, 0.08), N(0.2, 0.38), ...A(0.42, 0.78, 0.22, 0.22, 180, 90), N(0.5, 1)], [N(0, 0.38), N(0.42, 0.38)]] },
+    r: { w: 0.42, strokes: [[N(0, 0.38), N(0, 1)], [N(0, 0.65), ...A(0.22, 0.65, 0.22, 0.27, 180, 270), N(0.42, 0.38)]] },
+    e: { w: 0.62, strokes: [[N(0, 0.69), N(0.62, 0.69), ...A(0.31, 0.69, 0.31, 0.31, 0, -315)]] },
+    a: { w: 0.56, strokes: [bowl, [N(0.56, 0.38), N(0.56, 1)]] },
+    k: { w: 0.52, strokes: [[N(0, 0), N(0, 0.72), N(0, 1)], [N(0.5, 0.4), N(0, 0.72), N(0.5, 1)]] },
+    C: { w: 0.70, strokes: [A(0.38, 0.5, 0.38, 0.5, 325, 35)] },
+    l: { w: 0.30, strokes: [[N(0, 0), ...A(0.22, 0.8, 0.22, 0.2, 180, 90), N(0.3, 1)]] },
+    n: { w: 0.60, strokes: [[N(0, 0.38), N(0, 1)], [N(0, 0.65), ...A(0.3, 0.65, 0.3, 0.27, 180, 360), N(0.6, 1)]] }
+  };
+  const LETTER_GAP = 0.16;
+
+  // Join duplicate points that sit on top of each other (keeps the "node" flag)
+  function clean(stroke) {
+    const out = [];
+    for (const p of stroke) {
+      const last = out[out.length - 1];
+      if (last && Math.abs(last[0] - p[0]) < 1e-6 && Math.abs(last[1] - p[1]) < 1e-6) {
+        if (p[2]) last[2] = 1;
+      } else {
+        out.push([p[0], p[1], p[2] ? 1 : 0]);
+      }
+    }
+    if (out.length) { out[0][2] = 1; out[out.length - 1][2] = 1; }
+    return out;
+  }
+
+  let W, H, dpr, particles = [], linesWhite = [], linesBlue = [], strokesPx = [],
+      bgStars = [], glow = null, start = 0, streak = null,
+      running = true, pausedAt = 0, introSaved = false;
+
+  // If the intro already played since this page was loaded (for example you switched
+  // tabs inside the app and came back), show the finished title straight away.
+  let pageLoadId = '';
+  let skipIntro = false;
+  try {
+    pageLoadId = String(window.parent.performance.timeOrigin);
+    skipIntro = sessionStorage.getItem('streakclean_intro') === pageLoadId;
+  } catch (err) { /* storage not available: the intro simply plays */ }
+  const mouse = { x: -9999, y: -9999, active: false };
+  // The telescope lens: it glides after the cursor and fades in / out (a = 0 hidden, 1 fully shown)
+  const lens = { x: 0, y: 0, a: 0 };
+  // How much a point at (x, y) is "inside" the lens: 1 at the centre, easing to 0 at the rim
+  function inLens(x, y) {
+    if (lens.a < 0.01) return 0;
+    const d = Math.hypot(x - lens.x, y - lens.y) / LENS_RADIUS;
+    if (d >= 1) return 0;
+    const k = 1 - d;
+    return k * k * (3 - 2 * k) * lens.a;          // smoothstep, scaled by the fade
+  }
+
+  const clamp01 = (v) => Math.min(1, Math.max(0, v));
+
+  // "Deeper void" (Specula V-R, filled in by app.py): a darker backdrop, the glow behind the title
+  // pulled inward, and a vignette closing in from the edges. 0 = the normal look, 1 = the void.
+  // Switching models reloads this banner, so it starts from the level the last banner had
+  // (remembered for this tab) and eases to the new one, instead of jumping. Dark theme only.
+  const VOID_TARGET = ('__MODEL__' === 'void' && !LIGHT) ? 1 : 0;
+  const VOID_SECONDS = 0.6;
+  let voidFrom = VOID_TARGET, voidStart = 0;
+  try {
+    const prev = sessionStorage.getItem('streakclean_void');
+    if (prev !== null && !isNaN(Number(prev))) voidFrom = clamp01(Number(prev));
+    sessionStorage.setItem('streakclean_void', String(VOID_TARGET));
+  } catch (err) { /* storage not available: show the new look straight away */ }
+  function voidLevel(now) {
+    if (reduceMotion || voidFrom === VOID_TARGET) return VOID_TARGET;   // reduced motion: no transition
+    if (!voidStart) voidStart = now;
+    const k = clamp01((now - voidStart) / 1000 / VOID_SECONDS);
+    return voidFrom + (VOID_TARGET - voidFrom) * k * k * (3 - 2 * k);
+  }
+
+  // A crisp glowing dot: tiny bright core with a soft halo. Drawn once, reused.
+  function makeSprite(rgb) {
+    const s = document.createElement('canvas');
+    s.width = s.height = 64;
+    const g = s.getContext('2d');
+    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    const c = rgb.join(',');
+    const core = LIGHT ? c : '255,255,255';          // dark theme: white-hot centre
+    gr.addColorStop(0.00, 'rgba(' + core + ',1)');
+    gr.addColorStop(0.10, 'rgba(' + core + ',0.95)');
+    gr.addColorStop(0.22, 'rgba(' + c + ',' + (LIGHT ? 0.85 : 0.75) + ')');
+    gr.addColorStop(LIGHT ? 0.32 : 0.50, 'rgba(' + c + ',' + (LIGHT ? 0.1 : 0.14) + ')');   // light: tight dot, no smudge
+    gr.addColorStop(1.00, 'rgba(' + c + ',0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 64, 64);
+    return s;
+  }
+  const spriteWhite = makeSprite(WHITE);
+  const spriteBlue = makeSprite(BLUE);
+
+  // Small constellations in the corners (fractions of the width/height)
+  const CONSTELLATIONS = [
+    { pts: [[0.02, 0.16], [0.07, 0.06], [0.15, 0.12], [0.12, 0.25]], edges: [[0, 1], [1, 2], [2, 3]] },
+    { pts: [[0.86, 0.08], [0.93, 0.15], [0.98, 0.05], [0.95, 0.27]], edges: [[0, 1], [1, 2], [1, 3]] },
+    { pts: [[0.03, 0.88], [0.10, 0.78], [0.17, 0.90]],               edges: [[0, 1], [1, 2]] },
+    { pts: [[0.84, 0.90], [0.90, 0.80], [0.97, 0.86], [0.99, 0.95]], edges: [[0, 1], [1, 2], [2, 3]] }
+  ];
+
+  function build() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = canvas.clientWidth;
+    H = canvas.clientHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // 1) Work out the size and position of every letter
+    let totalUnits = 0;
+    for (const ch of TITLE) totalUnits += GLYPHS[ch].w + LETTER_GAP;
+    totalUnits -= LETTER_GAP;
+    const s = Math.min(W * 0.78 / totalUnits, H * 0.42);   // pixels per glyph unit
+    const left = (W - totalUnits * s) / 2;
+    const top = H * 0.42 - s * 0.5;
+
+    // 2) Turn every letter's lines into a trail of stars (spaced evenly along the lines)
+    const spacing = Math.max(3, s / 24);
+    particles = []; linesWhite = []; linesBlue = []; strokesPx = [];
+    let cursor = 0;
+    for (let li = 0; li < TITLE.length; li++) {
+      const glyph = GLYPHS[TITLE[li]];
+      const blue = li >= BLUE_FROM;
+      for (const raw of glyph.strokes) {
+        const pts = clean(raw).map(p => [left + (cursor + p[0]) * s, top + p[1] * s, p[2]]);
+        strokesPx.push({ pts, blue });
+        let prevIndex = -1;
+        const addStar = (x, y, node) => {
+          const sx = x + (Math.random() - 0.5) * W * 1.6;   // start: random place
+          const sy = y + (Math.random() - 0.5) * H * 1.6;
+          particles.push({
+            tx: x, ty: y, sx, sy, x: sx, y: sy, px: sx, py: sy,
+            ox: 0, oy: 0, vx: 0, vy: 0, e: 0,
+            blue, node,
+            delay: Math.random() * 1.4,
+            dur: 2.4 + Math.random() * 1.3,
+            r: 0.8 + Math.random() * 0.9,
+            phase: Math.random() * 6.28,
+            flare: node ? Math.random() < 0.4 : Math.random() < 0.04
+          });
+          const idx = particles.length - 1;
+          if (prevIndex >= 0) (blue ? linesBlue : linesWhite).push([prevIndex, idx]);
+          prevIndex = idx;
+        };
+        for (let k = 0; k < pts.length - 1; k++) {
+          const a = pts[k], b = pts[k + 1];
+          const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          const steps = Math.max(1, Math.round(len / spacing));
+          for (let q = 0; q < steps; q++) {
+            const f = q / steps;
+            addStar(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, q === 0 && a[2] === 1);
+          }
+        }
+        const lastPt = pts[pts.length - 1];
+        addStar(lastPt[0], lastPt[1], true);
+      }
+      cursor += glyph.w + LETTER_GAP;
+    }
+
+    // 3) A soft glowing copy of the letters, drawn once, faded in near the end
+    glow = document.createElement('canvas');
+    glow.width = W * dpr; glow.height = H * dpr;
+    const g = glow.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.lineCap = 'round'; g.lineJoin = 'round'; g.lineWidth = 2.4;
+    for (const st of strokesPx) {
+      const c = (st.blue ? BLUE : WHITE).join(',');
+      g.shadowBlur = LIGHT ? 10 : 16;
+      g.shadowColor = 'rgba(' + c + ',' + (LIGHT ? 0.35 : 0.95) + ')';
+      g.strokeStyle = 'rgb(' + c + ')';
+      g.beginPath();
+      st.pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])));
+      g.stroke();
+    }
+
+    // 4) Twinkling background stars
+    bgStars = [];
+    for (let i = 0; i < 160; i++) {
+      bgStars.push({
+        x: Math.random() * W, y: Math.random() * H,
+        r: 0.3 + Math.random() * 1.1,
+        phase: Math.random() * 6.28, speed: 0.6 + Math.random() * 1.6,
+        lx: 0, ly: 0                                // current drift toward the lens
+      });
+    }
+  }
+
+  function drawLines(list, rgb, alpha) {
+    if (!list.length || alpha <= 0) return;
+    ctx.strokeStyle = 'rgba(' + rgb.join(',') + ',' + alpha + ')';
+    ctx.lineWidth = 1.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (const [i, j] of list) {
+      ctx.moveTo(particles[i].x, particles[i].y);
+      ctx.lineTo(particles[j].x, particles[j].y);
+    }
+    ctx.stroke();
+  }
+
+  // ---- The satellite streak --------------------------------------------------
+  function newStreak(t) {
+    const fromLeft = Math.random() < 0.5;
+    return {
+      t0: t,
+      x0: fromLeft ? -30 : W + 30, y0: H * (0.06 + Math.random() * 0.88),
+      x1: fromLeft ? W + 30 : -30, y1: H * (0.06 + Math.random() * 0.88)
+    };
+  }
+
+  function drawStreak(a) {
+    const DRAW = 0.9, HOLD = 0.9, ERASE = 1.3;      // seconds for each part
+    if (a > DRAW + HOLD + ERASE) return;
+    const head = Math.min(1, a / DRAW);              // how far the streak has been drawn
+    const tail = clamp01((a - DRAW - HOLD) / ERASE); // how far it has been wiped away
+    const px = (f) => streak.x0 + (streak.x1 - streak.x0) * f;
+    const py = (f) => streak.y0 + (streak.y1 - streak.y0) * f;
+    ctx.lineCap = 'round';
+    for (const [width, alpha] of [[6, 0.10], [1.6, 0.85]]) {
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = 'rgba(' + STREAK + ',' + alpha + ')';
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(px(tail), py(tail));
+      ctx.lineTo(px(head), py(head));
+      ctx.stroke();
+    }
+    if (a < DRAW) {                                  // the satellite itself
+      ctx.globalAlpha = 1;
+      ctx.drawImage(spriteWhite, px(head) - 7, py(head) - 7, 14, 14);
+    }
+    if (tail > 0 && tail < 1) {                      // the blue "cleaning" glint
+      const k = 18 + 6 * Math.sin(a * 30);
+      ctx.globalAlpha = 1;
+      ctx.drawImage(spriteBlue, px(tail) - k, py(tail) - k, k * 2, k * 2);
+      ctx.strokeStyle = 'rgba(' + BLUE.join(',') + ',0.9)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(px(tail) - 12, py(tail)); ctx.lineTo(px(tail) + 12, py(tail));
+      ctx.moveTo(px(tail), py(tail) - 12); ctx.lineTo(px(tail), py(tail) + 12);
+      ctx.stroke();
+    }
+  }
+
+  // A one-off celebration (the "Starfall" model effect, started from the page by sky.html):
+  // one quick shine sweeps across the title, then its stars pulse once
+  let celebrateAt = -1;
+  window.__scCelebrate = () => { celebrateAt = performance.now(); };
+
+  function frame(now) {
+    if (!running) return;
+    if (!start) start = now - (skipIntro ? 8000 : 0);
+    const t = reduceMotion ? 99 : (now - start) / 1000;
+    if (!introSaved && t > 6) {
+      introSaved = true;
+      try { sessionStorage.setItem('streakclean_intro', pageLoadId); } catch (err) {}
+    }
+
+    // Background: deep navy with a soft glow in the middle
+    // (the canvas is see-through, so the page's own starfield continues behind it)
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.clearRect(0, 0, W, H);
+    const v = voidLevel(now);                        // 0 = normal, 1 = "deeper void" (Specula V-R)
+    if (v > 0.001) {
+      // a darker backdrop that deepens towards the edges (the vignette): it starts further in as v
+      // grows, and fades to nothing right at the banner's border so no edge shows against the page
+      ctx.save();
+      ctx.translate(W / 2, H * 0.44);
+      ctx.scale(W * 0.5, H * 0.56);
+      const dk = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+      dk.addColorStop(0, 'rgba(2, 4, 12, ' + (0.16 * v).toFixed(3) + ')');
+      dk.addColorStop(0.72 - 0.22 * v, 'rgba(2, 4, 12, ' + (0.2 * v).toFixed(3) + ')');
+      dk.addColorStop(0.9, 'rgba(2, 4, 12, ' + (0.42 * v).toFixed(3) + ')');
+      dk.addColorStop(1, 'rgba(2, 4, 12, 0)');
+      ctx.fillStyle = dk;
+      ctx.fillRect(-1, -1, 2, 2);
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.translate(W / 2, H * 0.44);
+    ctx.scale(W * 0.5 * (1 - 0.3 * v), H * 0.56 * (1 - 0.3 * v));   // the void pulls the glow inward
+    const vg = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    vg.addColorStop(0, LIGHT ? 'rgba(40, 64, 140, 0.06)'
+                             : 'rgba(40, 64, 140, ' + (0.34 + 0.06 * v).toFixed(3) + ')');   // a slightly stronger centre
+    vg.addColorStop(0.6, LIGHT ? 'rgba(40, 64, 140, 0.02)'
+                               : 'rgba(40, 64, 140, ' + (0.10 - 0.03 * v).toFixed(3) + ')');
+    vg.addColorStop(1, 'rgba(40, 64, 140, 0)');
+    ctx.fillStyle = vg;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+
+    ctx.globalCompositeOperation = BLEND;
+
+    // The telescope lens follows the cursor while it is over the banner, and fades out when it leaves
+    const overBanner = mouse.active && mouse.x > -20 && mouse.x < W + 20 && mouse.y > -20 && mouse.y < H + 20;
+    if (overBanner && (lens.a < 0.02 || reduceMotion)) { lens.x = mouse.x; lens.y = mouse.y; }
+    else if (overBanner) { lens.x += (mouse.x - lens.x) * 0.22; lens.y += (mouse.y - lens.y) * 0.22; }
+    lens.a += ((overBanner ? 1 : 0) - lens.a) * (reduceMotion ? 1 : 0.07);
+
+    // Background stars (they drift very slightly with the cursor, for depth).
+    // Inside the lens they brighten and drift gently toward the cursor.
+    const par = mouse.active ? 1 : 0;
+    for (const st of bgStars) {
+      const dx = par * (mouse.x - W / 2) * 0.012 * st.r;
+      const dy = par * (mouse.y - H / 2) * 0.012 * st.r;
+      const f = inLens(st.x + dx, st.y + dy);
+      const pull = reduceMotion ? 0 : f * LENS_PULL;
+      st.lx += ((lens.x - st.x - dx) * pull - st.lx) * 0.06;     // ease toward the target drift
+      st.ly += ((lens.y - st.y - dy) * pull - st.ly) * 0.06;
+      const size = st.r * 6 * (1 + 0.9 * f);
+      ctx.globalAlpha = Math.min(1, 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * st.speed + st.phase)) + 0.6 * f);
+      ctx.drawImage(spriteWhite, st.x + dx + st.lx - size / 2, st.y + dy + st.ly - size / 2, size, size);
+    }
+
+    // Corner constellations
+    const cA = clamp01((t - 0.3) / 1.5);
+    if (cA > 0) {
+      for (const c of CONSTELLATIONS) {
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = LIGHT ? 'rgba(10, 15, 28,' + (cA * 0.4) + ')' : 'rgba(150, 190, 255,' + (cA * 0.28) + ')';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        for (const [a, b] of c.edges) {
+          ctx.moveTo(c.pts[a][0] * W, c.pts[a][1] * H);
+          ctx.lineTo(c.pts[b][0] * W, c.pts[b][1] * H);
+        }
+        ctx.stroke();
+        ctx.globalAlpha = cA * 0.9;
+        for (const p of c.pts) ctx.drawImage(spriteBlue, p[0] * W - 5, p[1] * H - 5, 10, 10);
+      }
+    }
+
+    // A satellite streak crosses the sky, then gets wiped away
+    if (!reduceMotion && t >= STREAK_FIRST) {
+      if (!streak || t > streak.t0 + STREAK_EVERY) streak = newStreak(t);
+      drawStreak(t - streak.t0);
+    }
+
+    // The shine: a bright band that sweeps across the title now and then
+    let bandX = -99999;
+    if (t >= SHINE_START) {
+      const bp = ((t - SHINE_START) % SHINE_EVERY) / SHINE_EVERY;
+      bandX = -0.15 * W + bp * 1.3 * W;
+    }
+    let pulse = 0;
+    if (celebrateAt >= 0) {
+      const ct = (now - celebrateAt) / 1000;
+      if (!reduceMotion && ct < 1.6) {
+        const k = ct / 1.6;
+        bandX = -0.15 * W + (k * k * (3 - 2 * k)) * 1.3 * W;    // the celebration's own sweep
+      }
+      const pt = (ct - (reduceMotion ? 0 : 1.4)) / 1.0;           // then every star pulses once
+      if (pt > 0 && pt < 1) pulse = Math.sin(Math.PI * pt);
+      if (ct > 2.6) celebrateAt = -1;
+    }
+
+    // Move every star: fly in from a random place, then react to the cursor
+    const R2 = MOUSE_RADIUS * MOUSE_RADIUS;
+    for (const p of particles) {
+      const e = clamp01((t - MOVE_START - p.delay) / p.dur);
+      const ease = 1 - Math.pow(1 - e, 3);
+      const wobble = (1 - ease) * Math.sin(t * 2 + p.phase) * 14;
+      const bx = p.sx + (p.tx - p.sx) * ease + wobble;
+      const by = p.sy + (p.ty - p.sy) * ease + wobble * 0.6;
+      p.px = p.x; p.py = p.y;
+      p.e = e;
+
+      if (mouse.active && !reduceMotion) {
+        const dx = bx + p.ox - mouse.x, dy = by + p.oy - mouse.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < R2 && d2 > 0.01) {
+          const d = Math.sqrt(d2);
+          const f = 1 - d / MOUSE_RADIUS;
+          const push = f * f * MOUSE_STRENGTH * (0.3 + 0.7 * e);
+          p.vx += dx / d * push;
+          p.vy += dy / d * push;
+        }
+      }
+      // spring back to the original position, with a little bounce
+      p.vx += -p.ox * 0.05; p.vy += -p.oy * 0.05;
+      p.vx *= 0.85; p.vy *= 0.85;
+      p.ox += p.vx; p.oy += p.vy;
+      p.x = bx + p.ox;
+      p.y = by + p.oy;
+      p.shine = bandX > -99999 ? Math.max(0, 1 - Math.abs(p.tx - bandX) / (W * 0.1)) : 0;
+    }
+
+    // Motion trails: a short streak behind every star that is still flying in
+    ctx.globalAlpha = 1;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 1.1;
+    for (const pass of [false, true]) {
+      ctx.strokeStyle = pass ? 'rgba(' + BLUE.join(',') + ',0.38)' : 'rgba(' + WHITE.join(',') + ',0.38)';
+      ctx.beginPath();
+      for (const p of particles) {
+        if (p.blue !== pass || p.e <= 0 || p.e >= 1) continue;
+        const vx = p.x - p.px, vy = p.y - p.py;
+        if (vx * vx + vy * vy < 0.09) continue;
+        ctx.moveTo(p.x - vx * 5, p.y - vy * 5);
+        ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+    }
+
+    // Soft glow under the letters so the title reads clearly
+    const gA = clamp01((t - LINES_START) / 1.8) * (LIGHT ? 0.25 : 0.45);
+    if (gA > 0 && glow) {
+      ctx.globalAlpha = gA;
+      ctx.drawImage(glow, 0, 0, W, H);
+    }
+
+    // Thin bright lines joining the stars of each letter (they bend when the cursor pushes the stars)
+    const lineA = clamp01((t - LINES_START) / 1.4) * 0.6;
+    ctx.globalAlpha = 1;
+    drawLines(linesWhite, WHITE, lineA);
+    drawLines(linesBlue, BLUE, lineA);
+
+    // The stars themselves (node stars are bigger and brighter)
+    for (const p of particles) {
+      const shimmer = 1 + 0.22 * Math.sin(t * 3 + p.phase) * p.e;
+      const base = p.node ? 13 : p.r * 5.5;
+      const seen = inLens(p.x, p.y);                 // title stars brighten under the lens too
+      const size = base * shimmer * (1 + (LIGHT ? 0.25 : 0.8) * p.shine) * (1 + 0.3 * seen) *
+                   (1 + (LIGHT ? 0.3 : 0.6) * pulse * (p.node ? 1 : 0.6));
+      ctx.globalAlpha = Math.min(1, 0.35 + 0.65 * clamp01(p.e * 2) + 0.6 * p.shine + 0.35 * seen + 0.4 * pulse);
+      ctx.drawImage(p.blue ? spriteBlue : spriteWhite, p.x - size / 2, p.y - size / 2, size, size);
+    }
+
+    // Sparkle crosses on a few stars once the title has formed
+    ctx.lineWidth = 1;
+    for (const p of particles) {
+      if (!p.flare || p.e < 1) continue;
+      const k = 0.5 + 0.5 * Math.sin(t * 2.2 + p.phase);
+      const len = (5 + 8 * k) * (1 + p.shine) * (LIGHT ? 0.7 : 1);
+      ctx.globalAlpha = Math.min(1, 0.35 + 0.5 * k + 0.5 * p.shine) * (LIGHT ? 0.6 : 1);
+      ctx.strokeStyle = 'rgba(' + (p.blue ? BLUE : WHITE).join(',') + ',1)';
+      ctx.beginPath();
+      ctx.moveTo(p.x - len, p.y); ctx.lineTo(p.x + len, p.y);
+      ctx.moveTo(p.x, p.y - len); ctx.lineTo(p.x, p.y + len);
+      ctx.stroke();
+    }
+
+    // The lens itself: just a faint glow (no outline)
+    if (lens.a > 0.01) {
+      const c = BLUE.join(',');
+      ctx.globalAlpha = 1;
+      const g = ctx.createRadialGradient(lens.x, lens.y, 0, lens.x, lens.y, LENS_RADIUS);
+      g.addColorStop(0, 'rgba(' + c + ',' + (0.07 * lens.a) + ')');
+      g.addColorStop(0.75, 'rgba(' + c + ',' + (0.025 * lens.a) + ')');
+      g.addColorStop(1, 'rgba(' + c + ',0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(lens.x, lens.y, LENS_RADIUS, 0, Math.PI * 2); ctx.fill();
+    }
+
+    if (t >= TAGLINE_AT) tag.classList.add('show');
+    requestAnimationFrame(frame);
+  }
+
+  // ---- Cursor tracking -----------------------------------------------------
+  function setMouse(x, y) { mouse.x = x; mouse.y = y; mouse.active = true; }
+  function clearMouse() { mouse.active = false; }
+  canvas.addEventListener('mousemove', (e) => {
+    const r = canvas.getBoundingClientRect();
+    setMouse(e.clientX - r.left, e.clientY - r.top);
+  });
+  canvas.addEventListener('mouseleave', clearMouse);
+  canvas.addEventListener('touchmove', (e) => {
+    const r = canvas.getBoundingClientRect();
+    const t0 = e.touches[0];
+    setMouse(t0.clientX - r.left, t0.clientY - r.top);
+  }, { passive: true });
+  canvas.addEventListener('touchend', clearMouse);
+  // Also follow the cursor over the rest of the Streamlit page (works when the browser allows it)
+  try {
+    const frameEl = window.frameElement;
+    const parentDoc = window.parent && window.parent.document;
+    if (frameEl && parentDoc) {
+      // remove the listener left behind by an earlier copy of this banner, then add ours
+      if (window.parent.__streakcleanMove) parentDoc.removeEventListener('mousemove', window.parent.__streakcleanMove);
+      window.parent.__streakcleanMove = (e) => {
+        const r = frameEl.getBoundingClientRect();
+        setMouse(e.clientX - r.left, e.clientY - r.top);
+      };
+      parentDoc.addEventListener('mousemove', window.parent.__streakcleanMove);
+      parentDoc.addEventListener('mouseleave', clearMouse);
+    }
+  } catch (err) { /* not allowed here: the cursor only affects the banner area */ }
+
+  build();
+  requestAnimationFrame(frame);
+
+  // ---- Save battery: stop drawing when the tab is hidden or the banner is scrolled away ----
+  let tabHidden = false, offScreen = false;
+  function updateRunning() {
+    const shouldRun = !tabHidden && !offScreen;
+    if (shouldRun === running) return;
+    running = shouldRun;
+    if (!running) {
+      pausedAt = performance.now();
+    } else {
+      if (start) start += performance.now() - pausedAt;   // carry on from where it stopped
+      requestAnimationFrame(frame);
+    }
+  }
+  document.addEventListener('visibilitychange', () => { tabHidden = document.hidden; updateRunning(); });
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver((entries) => {
+      offScreen = !entries[0].isIntersecting;
+      updateRunning();
+    }).observe(canvas);
+  }
+
+  // If the window is resized, rebuild at the new size and show the finished title
+  let resizeTimer;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => { build(); start = performance.now() - 7000; }, 200);
+  });
+})();
+</script>
+</body>
+</html>
